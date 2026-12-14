@@ -59,7 +59,7 @@ export function ReconcileSheet({ accountId, onClose }: { accountId: string; onCl
               : t('Satu rekod pelarasan {sign}{amount} akan ditambah. Tak dikira dalam laporan belanja.', { sign: diff > 0 ? '+' : '−', amount: money(Math.abs(diff)) })}
           </p>
         ) : null}
-        <p className="small faint">{t('Lebih baik cari transaksi yang terlepas dulu (atau import penyata). Guna ni untuk beza kecil atau bila tak jumpa punca.')}</p>
+        <p className="small faint">{t('Lebih baik cari transaksi yang terlepas dulu (hantar penyata kat Claude dalam chat). Guna ni untuk beza kecil atau bila tak jumpa punca.')}</p>
         <button type="submit" className="btn btn--primary btn--block" disabled={busy || actual === ''}>
           {diff ? t('Betulkan baki') : t('Tutup')}
         </button>

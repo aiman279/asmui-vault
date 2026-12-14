@@ -6,7 +6,7 @@ import type { PaymentMethod, Transaction, Transfer, TxType } from './types'
 import { Sheet } from './ui'
 import { useLedger } from './useLedger'
 import { catLabel, t } from './i18n'
-import { scanReceipt, shrink, type ScanResult } from './scan'
+import { scanReceipt, shrink, useAiAvailable, type ScanResult } from './scan'
 import { rest } from '../lib/sb'
 import { money } from './ui'
 
@@ -108,6 +108,7 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
   const [convertTo, setConvertTo] = useState('')
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((p) => ({ ...p, [k]: v }))
   const [scanning, setScanning] = useState(false)
+  const ai = useAiAvailable()
   // undefined = untouched, '' = removed, data URL = new photo
   const [receipt, setReceipt] = useState<string | undefined>(undefined)
   const [scanMsg, setScanMsg] = useState('')
@@ -260,7 +261,7 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
           </div>
         ) : null}
 
-        {!editing && !isTransfer ? (
+        {ai && !editing && !isTransfer ? (
           <label className={`scan-btn${scanning ? ' busy' : ''}`}>
             <Icon name={scanning ? 'receipt' : 'camera'} size={18} />
             {scanning ? t('AI tengah baca resit…') : t('Scan resit')}

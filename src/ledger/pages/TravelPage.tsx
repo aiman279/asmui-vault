@@ -6,7 +6,7 @@ import { FeedList } from '../FeedList'
 import { catLabel, lang, t } from '../i18n'
 import { Badge, Icon } from '../icons'
 import { catMeta } from '../meta'
-import { shrink } from '../scan'
+import { shrink, useAiAvailable } from '../scan'
 import { round2 } from '../stats'
 import { nowParts } from '../time'
 import type { FeedItem, Transaction, Trip } from '../types'
@@ -149,6 +149,7 @@ function TripInner() {
   const [txs, setTxs] = useState<Transaction[] | null>(null)
   const [tab, setTab] = useState<'breakdown' | 'tx'>('breakdown')
   const [sheet, setSheet] = useState<'edit' | 'budget' | 'add' | null>(null)
+  const ai = useAiAvailable()
 
   useEffect(() => {
     let alive = true
@@ -315,11 +316,11 @@ function TripInner() {
         <button type="button" className="btn btn--block trip-add" onClick={() => setSheet('add')}>
           <span style={{ fontSize: '1.3rem', lineHeight: 1 }}>+</span> {t('Tambah rekod')}
         </button>
-        <div className="grid2">
-          <button type="button" className="btn" onClick={() => open({ mode: 'new', kind: 'expense', tripId: trip.id, category: 'food' })}>
+        <div className={ai ? 'grid2' : ''}>
+          <button type="button" className="btn btn--block" onClick={() => open({ mode: 'new', kind: 'expense', tripId: trip.id, category: 'food' })}>
             {t('Belanja baru')}
           </button>
-          <label className="btn" style={{ textAlign: 'center' }}>
+          {ai ? <label className="btn" style={{ textAlign: 'center' }}>
             <Icon name="camera" size={16} /> {t('Scan resit')}
             <input
               type="file"
@@ -332,7 +333,7 @@ function TripInner() {
                 if (file) open({ mode: 'new', kind: 'expense', tripId: trip.id, scanFile: file })
               }}
             />
-          </label>
+          </label> : null}
         </div>
       </div>
 

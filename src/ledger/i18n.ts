@@ -487,7 +487,7 @@ const EN: Record<string, string> = {
   "Kad": "Card",
   "Kosongkan": "Clear",
   "Lampirkan gambar resit": "Attach receipt photo",
-  "Lebih baik cari transaksi yang terlepas dulu (atau import penyata). Guna ni untuk beza kecil atau bila tak jumpa punca.": "Better to find the missed entries first (or import a statement). Use this for small gaps or when you can't find the cause.",
+  "Lebih baik cari transaksi yang terlepas dulu (hantar penyata kat Claude dalam chat). Guna ni untuk beza kecil atau bila tak jumpa punca.": "Better to find the missed entries first (send the statement to Claude in chat). Use this for small gaps or when you can't find the cause.",
   "Lihat resit": "View receipt",
   "PDF / gambar / CSV bank, AI cari yang terlepas": "Bank PDF / photo / CSV, AI finds what was missed",
   "PDF terlalu besar (maks 4MB). Cuba export sebulan sahaja.": "PDF too large (max 4MB). Try exporting one month only.",

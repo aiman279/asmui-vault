@@ -13,6 +13,7 @@ import { ErrorBanner, LedgerGate, money } from '../ui'
 import { useLedger } from '../useLedger'
 import { lang, t } from '../i18n'
 import { ReconcileSheet } from '../Reconcile'
+import { useAiAvailable } from '../scan'
 import { billDue, loanNextDue, useGoals } from '../goals'
 import { nowParts } from '../time'
 
@@ -102,6 +103,7 @@ function HomeInner() {
   })
   const [index, setIndex] = useState(0)
   const [fixing, setFixing] = useState<string | null>(null)
+  const ai = useAiAvailable()
   const [drag, setDrag] = useState(0)
   const [dragging, setDragging] = useState(false)
   const gesture = useRef<{ x: number; y: number; t: number; axis: 'x' | 'y' | null } | null>(null)
@@ -237,7 +239,7 @@ function HomeInner() {
         <button type="button" onClick={() => open({ mode: 'new', kind: 'transfer' })}>
           <Icon name="transfer" size={16} /> Transfer
         </button>
-        <label className="quick__btn">
+        {ai ? <label className="quick__btn">
           <Icon name="camera" size={16} /> {t('Scan resit')}
           <input
             type="file"
@@ -250,7 +252,7 @@ function HomeInner() {
               if (file) open({ mode: 'new', kind: 'expense', scanFile: file })
             }}
           />
-        </label>
+        </label> : null}
       </div>
 
       <div

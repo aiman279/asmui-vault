@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 // Receipt scan: shrink the photo in the browser, send it to /api/scan, get fields back.
 import { accessToken } from '../lib/sb'
 import { t } from './i18n'
@@ -48,4 +49,26 @@ export async function scanReceipt(file: File): Promise<ScanResult> {
   if (!res.ok || !data.result) throw new Error(data.error ?? `Ralat ${res.status}`)
   if (data.result.is_receipt === false) throw new Error(t('Ni bukan resit kot. Cuba ambil gambar lagi dekat.'))
   return data.result
+}
+
+// ── Is the AI key set on the server? (Scan & statement import need ANTHROPIC_API_KEY, a paid API.) ──
+
+let aiCache: boolean | null = null
+let aiPromise: Promise<boolean> | null = null
+
+function checkAi(): Promise<boolean> {
+  aiPromise ??= fetch('/api/scan')
+    .then((r) => r.json())
+    .then((d: { configured?: boolean }) => (aiCache = Boolean(d.configured)))
+    .catch(() => (aiCache = false))
+  return aiPromise
+}
+
+/** true when AI features can run; false (hidden) until the server says so. */
+export function useAiAvailable(): boolean {
+  const [ok, setOk] = useState(aiCache ?? false)
+  useEffect(() => {
+    if (aiCache === null) void checkAi().then(setOk)
+  }, [])
+  return ok
 }
