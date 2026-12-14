@@ -22,7 +22,7 @@ export function Layout() {
             <button type="button" className="fab" aria-label={t('Tambah rekod')} onClick={() => open({ mode: 'new' })}>
               +
             </button>
-            <Tab to="/driver" label="Driver" icon={<CarIcon />} />
+            <Tab to="/goals" label={t('Matlamat')} icon={<FlagIcon />} />
             <Tab to="/more" label={t('Lagi')} icon={<MoreIcon />} badge={reviewCount} />
           </div>
         </nav>
@@ -51,6 +51,14 @@ function HomeIcon() {
   )
 }
 
+function FlagIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M5 21V4M5 4h11l-2 4 2 4H5" {...stroke} />
+    </svg>
+  )
+}
+
 function ListIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -59,15 +67,6 @@ function ListIcon() {
   )
 }
 
-function CarIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M5 16V11l2-5h10l2 5v5M5 16h14M5 16v2M19 16v2M3 11h18" {...stroke} />
-      <circle cx="8" cy="13.5" r="1" fill="currentColor" />
-      <circle cx="16" cy="13.5" r="1" fill="currentColor" />
-    </svg>
-  )
-}
 
 function MoreIcon() {
   return (

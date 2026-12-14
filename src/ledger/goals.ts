@@ -1,0 +1,306 @@
+// Goals data: budgets, bills & subscriptions, savings goals, loans & BNPL, who owes who.
+import { useCallback, useEffect, useState } from 'react'
+import { rest } from '../lib/sb'
+import { monthKeyNow, monthRange, nowParts, toIso } from './time'
+import { useLedger } from './useLedger'
+
+export interface Budget {
+  id: string
+  name: string
+  category_id: string
+  amount: number
+}
+export interface Goal {
+  id: string
+  name: string
+  target: number
+  deadline: string | null
+  note: string
+  closed: boolean
+}
+export interface GoalEntry {
+  id: string
+  goal_id: string
+  amount: number
+  occurred_at: string
+  note: string
+}
+export interface Loan {
+  id: string
+  name: string
+  kind: 'loan' | 'bnpl'
+  monthly_payment: number
+  tenure_months: number | null
+  paid_count: number
+  running_balance: number | null
+  due_day: number | null
+  first_due: string | null
+  account_id: string | null
+  note: string
+  closed: boolean
+}
+export interface LoanPayment {
+  id: string
+  loan_id: string
+  amount: number
+  month: string
+}
+export interface Bill {
+  id: string
+  name: string
+  kind: 'bill' | 'subscription'
+  amount: number | null
+  cycle: 'monthly' | 'yearly'
+  due_day: number
+  due_month: number | null
+  category_id: string
+  account_id: string | null
+  active: boolean
+}
+export interface BillPayment {
+  id: string
+  bill_id: string
+  month: string
+  amount: number
+}
+export interface Person {
+  id: string
+  name: string
+}
+export interface Iou {
+  id: string
+  person_id: string
+  direction: 'owed_to_me' | 'i_owe'
+  amount: number
+  amount_left: number
+  description: string
+  occurred_on: string
+  due_on: string | null
+}
+
+interface Data {
+  budgets: Budget[]
+  goals: Goal[]
+  goalEntries: GoalEntry[]
+  loans: Loan[]
+  loanPayments: LoanPayment[]
+  bills: Bill[]
+  billPayments: BillPayment[]
+  people: Person[]
+  ious: Iou[]
+  monthSpend: { category_id: string; subcategory_id: string | null; amount: number }[]
+}
+
+const EMPTY: Data = { budgets: [], goals: [], goalEntries: [], loans: [], loanPayments: [], bills: [], billPayments: [], people: [], ious: [], monthSpend: [] }
+const num = <T extends object>(rows: T[], keys: (keyof T)[]): T[] =>
+  rows.map((r) => {
+    const o = { ...r } as Record<string, unknown>
+    for (const k of keys) if (o[k as string] != null) o[k as string] = Number(o[k as string])
+    return o as T
+  })
+const body = (x: unknown) => JSON.stringify(x)
+const r2 = (n: number) => Math.round(n * 100) / 100
+
+// ───────────── derived values ─────────────
+
+export function loanOwed(l: Loan): number {
+  if (l.tenure_months != null) return r2(l.monthly_payment * Math.max(0, l.tenure_months - l.paid_count))
+  return r2(l.running_balance ?? 0)
+}
+export function loanLeft(l: Loan): number | null {
+  return l.tenure_months != null ? Math.max(0, l.tenure_months - l.paid_count) : null
+}
+function addMonths(date: string, n: number): string {
+  const [y, m, d] = date.split('-').map(Number)
+  const last = new Date(Date.UTC(y, m - 1 + n + 1, 0)).getUTCDate()
+  return new Date(Date.UTC(y, m - 1 + n, Math.min(d, last))).toISOString().slice(0, 10)
+}
+function dueThisCycle(day: number, month = monthKeyNow()): string {
+  const [y, m] = month.split('-').map(Number)
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate()
+  return `${month}-${String(Math.min(day, last)).padStart(2, '0')}`
+}
+export function loanNextDue(l: Loan, paidThisMonth: boolean): string | null {
+  if (l.tenure_months != null && l.first_due) {
+    if (l.paid_count >= l.tenure_months) return null
+    return addMonths(l.first_due, l.paid_count)
+  }
+  if (!l.due_day) return null
+  const due = dueThisCycle(l.due_day)
+  return paidThisMonth ? addMonths(due, 1) : due
+}
+export function billDue(b: Bill): string {
+  if (b.cycle === 'yearly' && b.due_month) {
+    const y = Number(monthKeyNow().slice(0, 4))
+    const d = `${y}-${String(b.due_month).padStart(2, '0')}-${String(b.due_day).padStart(2, '0')}`
+    return d >= nowParts().date ? d : `${y + 1}${d.slice(4)}`
+  }
+  return dueThisCycle(b.due_day)
+}
+export function billMonthly(b: Bill): number {
+  if (b.amount == null) return 0
+  return b.cycle === 'yearly' ? r2(b.amount / 12) : b.amount
+}
+
+// ───────────── hook ─────────────
+
+export function useGoals() {
+  const { refresh: refreshLedger, transactions } = useLedger()
+  const [data, setData] = useState<Data>(EMPTY)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const month = monthKeyNow()
+
+  const load = useCallback(async () => {
+    setError(null)
+    try {
+      const { from, to } = monthRange(month)
+      const [budgets, goals, goalEntries, loans, loanPayments, bills, billPayments, people, ious, monthSpend] = await Promise.all([
+        rest<Budget[]>('budgets?select=*&order=created_at.asc'),
+        rest<Goal[]>('goals?select=*&closed=eq.false&order=created_at.asc'),
+        rest<GoalEntry[]>('goal_entries?select=*&order=occurred_at.desc'),
+        rest<Loan[]>('loans?select=*&closed=eq.false&order=created_at.asc'),
+        rest<LoanPayment[]>('loan_payments?select=id,loan_id,amount,month&order=occurred_at.desc&limit=500'),
+        rest<Bill[]>('bills?select=*&active=eq.true&order=due_day.asc'),
+        rest<BillPayment[]>(`bill_payments?select=id,bill_id,month,amount&month=eq.${month}`),
+        rest<Person[]>('people?select=*&order=name.asc'),
+        rest<Iou[]>('ious?select=*&order=occurred_on.asc'),
+        rest<Data['monthSpend']>(
+          `transactions?select=category_id,subcategory_id,amount&type=eq.expense&exclude_from_reports=eq.false` +
+            `&occurred_at=gte.${encodeURIComponent(from)}&occurred_at=lt.${encodeURIComponent(to)}`,
+        ),
+      ])
+      setData({
+        budgets: num(budgets, ['amount']),
+        goals: num(goals, ['target']),
+        goalEntries: num(goalEntries, ['amount']),
+        loans: num(loans, ['monthly_payment', 'running_balance']),
+        loanPayments: num(loanPayments, ['amount']),
+        bills: num(bills, ['amount']),
+        billPayments: num(billPayments, ['amount']),
+        people,
+        ious: num(ious, ['amount', 'amount_left']),
+        monthSpend: num(monthSpend, ['amount']),
+      })
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e)
+      setError(/relation|does not exist|schema cache/i.test(msg) ? 'migration' : msg)
+    } finally {
+      setLoading(false)
+    }
+  }, [month])
+
+  // Reload when ledger entries change (e.g. a new expense counts toward a budget).
+  useEffect(() => {
+    void load()
+  }, [load, transactions])
+
+  const run = useCallback(
+    async (fn: () => Promise<unknown>, alsoLedger = false) => {
+      setError(null)
+      try {
+        await fn()
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e))
+        throw e
+      }
+      if (alsoLedger) await refreshLedger()
+      else await load()
+    },
+    [load, refreshLedger],
+  )
+
+  const save = (table: string, row: { id?: string } & Record<string, unknown>) => {
+    const { id, ...rest_ } = row
+    return id ? rest(`${table}?id=eq.${id}`, { method: 'PATCH', body: body(rest_) }) : rest(table, { method: 'POST', body: body(rest_) })
+  }
+  const remove = (table: string, id: string) => rest(`${table}?id=eq.${id}`, { method: 'DELETE' })
+
+  /** Record an expense entry and return its id. */
+  async function expense(amount: number, accountId: string | null, category: string, note: string, date?: string, exclude = false, type: 'expense' | 'income' = 'expense') {
+    const [tx] = await rest<{ id: string }[]>('transactions', {
+      method: 'POST',
+      body: body({
+        type,
+        amount: r2(amount),
+        account_id: accountId,
+        category_id: category,
+        note,
+        occurred_at: toIso(date ?? nowParts().date, date ? '12:00' : nowParts().time),
+        exclude_from_reports: exclude,
+        source: 'manual',
+      }),
+    })
+    return tx.id
+  }
+
+  return {
+    ...data,
+    month,
+    loading,
+    error,
+    reload: load,
+    saveBudget: (b: Partial<Budget> & { id?: string }) => run(() => save('budgets', b)),
+    deleteBudget: (id: string) => run(() => remove('budgets', id)),
+    saveGoal: (g: Partial<Goal> & { id?: string }) => run(() => save('goals', g)),
+    deleteGoal: (id: string) => run(() => remove('goals', id)),
+    addGoalEntry: (goalId: string, amount: number, note: string) =>
+      run(() => rest('goal_entries', { method: 'POST', body: body({ goal_id: goalId, amount: r2(amount), note }) })),
+    saveLoan: (l: Partial<Loan> & { id?: string }) => run(() => save('loans', l)),
+    deleteLoan: (id: string) => run(() => remove('loans', id)),
+    payLoan: (l: Loan, amount: number, accountId: string | null, date?: string) =>
+      run(async () => {
+        const txId = await expense(amount, accountId, 'bnpl', l.name, date)
+        await rest('loan_payments', {
+          method: 'POST',
+          body: body({ loan_id: l.id, amount: r2(amount), month: (date ?? nowParts().date).slice(0, 7), transaction_id: txId }),
+        })
+        const patch =
+          l.tenure_months != null
+            ? { paid_count: l.paid_count + 1, closed: l.paid_count + 1 >= l.tenure_months }
+            : { running_balance: r2(Math.max(0, (l.running_balance ?? 0) - amount)) }
+        await rest(`loans?id=eq.${l.id}`, { method: 'PATCH', body: body(patch) })
+      }, true),
+    saveBill: (b: Partial<Bill> & { id?: string }) => run(() => save('bills', b)),
+    deleteBill: (id: string) => run(() => remove('bills', id)),
+    payBill: (b: Bill, amount: number, accountId: string | null, date?: string) =>
+      run(async () => {
+        const txId = await expense(amount, accountId, b.category_id, b.name, date)
+        await rest('bill_payments', {
+          method: 'POST',
+          body: body({ bill_id: b.id, month: (date ?? nowParts().date).slice(0, 7), amount: r2(amount), transaction_id: txId }),
+        })
+      }, true),
+    /** Mark a bill as paid this month without recording a new entry (already in the ledger). */
+    markBillPaid: (b: Bill, amount: number) =>
+      run(() => rest('bill_payments', { method: 'POST', body: body({ bill_id: b.id, month, amount: r2(amount) }) })),
+    addIou: (personName: string, direction: Iou['direction'], amount: number, description: string, accountId: string | null) =>
+      run(async () => {
+        const name = personName.trim()
+        let person = data.people.find((p) => p.name.toLowerCase() === name.toLowerCase())
+        if (!person) [person] = await rest<Person[]>('people', { method: 'POST', body: body({ name }) })
+        await rest('ious', {
+          method: 'POST',
+          body: body({ person_id: person.id, direction, amount: r2(amount), amount_left: r2(amount), description, occurred_on: nowParts().date }),
+        })
+        // Money actually moved now (e.g. lent from an account): keep the balance right, out of reports.
+        if (accountId)
+          await expense(amount, accountId, 'other', `${direction === 'owed_to_me' ? 'Pinjamkan' : 'Pinjam dari'} ${name}`, undefined, true, direction === 'owed_to_me' ? 'expense' : 'income')
+      }, Boolean(accountId)),
+    /** Settle part or all of what is open with a person in one direction, oldest first. */
+    settleIou: (person: Person, direction: Iou['direction'], amount: number, accountId: string | null) =>
+      run(async () => {
+        let left = r2(amount)
+        for (const r of data.ious.filter((x) => x.person_id === person.id && x.direction === direction && x.amount_left > 0)) {
+          if (left <= 0) break
+          const take = Math.min(left, r.amount_left)
+          left = r2(left - take)
+          await rest(`ious?id=eq.${r.id}`, { method: 'PATCH', body: body({ amount_left: r2(r.amount_left - take) }) })
+        }
+        if (accountId)
+          await expense(amount, accountId, 'other', `${direction === 'owed_to_me' ? 'Bayaran balik dari' : 'Bayar balik'} ${person.name}`, undefined, true, direction === 'owed_to_me' ? 'income' : 'expense')
+      }, Boolean(accountId)),
+  }
+}
+
+export type GoalsApi = ReturnType<typeof useGoals>

@@ -20,6 +20,7 @@ function MoreInner() {
   const items = [
     { to: '/akaun', icon: 'landmark' as IconName, tone: '#4f9dff', title: t('Akaun'), meta: t('{n} akaun · baki & notification app', { n: accounts.filter((a) => !a.archived).length }) },
     { to: '/semak', icon: 'bell' as IconName, tone: '#ffb340', title: t('Semak notification'), meta: t('Yang tak pasti & log terkini'), badge: reviewCount },
+    { to: '/driver', icon: 'steering' as IconName, tone: '#ff9f0a', title: 'Driver', meta: t('Pendapatan Grab & Bolt, minyak, tol') },
     { to: '/travel', icon: 'plane' as IconName, tone: '#5ac8fa', title: t('Travel'), meta: t('Trip, bajet & mata wang asing') },
     { to: '/peraturan', icon: 'sliders' as IconName, tone: '#7d7aff', title: t('Peraturan auto'), meta: t('{n} peraturan kategori', { n: rules.length }) },
     { to: '/setup', icon: 'link' as IconName, tone: '#32d74b', title: t('Setup Shortcut'), meta: t('Sambung notification bank & Apple Pay') },

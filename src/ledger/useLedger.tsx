@@ -63,6 +63,8 @@ interface LedgerValue {
   deleteTrip: (id: string) => Promise<void>
   /** All entries of one trip, any month. */
   loadTripTransactions: (tripId: string) => Promise<Transaction[]>
+  /** Link (or unlink with null) existing entries to a trip. */
+  linkToTrip: (ids: string[], tripId: string | null) => Promise<void>
   loadLog: (limit?: number) => Promise<IngestLog[]>
   resolveLog: (id: string, patch?: Partial<IngestLog>) => Promise<void>
 }
@@ -268,6 +270,12 @@ export function LedgerProvider({ children }: { children: ReactNode }) {
     [],
   )
 
+  const linkToTrip = useCallback(
+    (ids: string[], tripId: string | null) =>
+      run(() => rest(`transactions?id=in.(${ids.join(',')})`, { method: 'PATCH', body: json({ trip_id: tripId }) })),
+    [run],
+  )
+
   const loadLog = useCallback(
     (limit = 50) => rest<IngestLog[]>(`ingest_log?select=*&order=received_at.desc&limit=${limit}`),
     [],
@@ -310,6 +318,7 @@ export function LedgerProvider({ children }: { children: ReactNode }) {
     saveTrip,
     deleteTrip,
     loadTripTransactions,
+    linkToTrip,
     loadLog,
     resolveLog,
   }

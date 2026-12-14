@@ -1,15 +1,14 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { SpendDonut } from '../Donut'
 import { FeedList } from '../FeedList'
+import { activeCount, applyFilter, EMPTY_FILTER, FilterSheet, type TxFilter } from '../FilterSheet'
 import { Icon } from '../icons'
 import { byCategory, monthTotals } from '../stats'
 import { monthKeyNow, monthLabel, shiftMonth } from '../time'
 import { ErrorBanner, LedgerGate, money } from '../ui'
 import { useLedger } from '../useLedger'
 import { t } from '../i18n'
-
-type TypeFilter = 'all' | 'expense' | 'income' | 'transfer'
 
 const MONTHS_FULL = [t('Januari'), t('Februari'), t('Mac'), t('April'), t('Mei'), t('Jun'), t('Julai'), t('Ogos'), t('September'), t('Oktober'), t('November'), t('Disember')]
 
@@ -24,36 +23,44 @@ export function TransactionsPage() {
 function TransactionsInner() {
   const { feed, accounts, categoryName, reportTransactions, month, setMonth } = useLedger()
   const [params, setParams] = useSearchParams()
-  const account = params.get('account') ?? ''
-  const [type, setType] = useState<TypeFilter>('all')
+  const [filter, setFilter] = useState<TxFilter>(EMPTY_FILTER)
+  const [sheet, setSheet] = useState(false)
   const [q, setQ] = useState('')
   const [searching, setSearching] = useState(false)
 
-  const setAccount = (id: string) => {
-    const next = new URLSearchParams(params)
-    if (id) next.set('account', id)
-    else next.delete('account')
-    setParams(next, { replace: true })
-  }
+  // Coming from an account card (?account=…): start with that account filtered.
+  useEffect(() => {
+    const acc = params.get('account')
+    if (acc) {
+      setFilter({ ...EMPTY_FILTER, accounts: [acc] })
+      const next = new URLSearchParams(params)
+      next.delete('account')
+      setParams(next, { replace: true })
+    }
+  }, [params, setParams])
 
-  const items = useMemo(() => {
+  const searched = useMemo(() => {
     const needle = q.trim().toLowerCase()
-    return feed.filter((item) => {
-      if (item.kind === 'tx') {
-        const t = item.tx
-        if (type === 'transfer' || (type !== 'all' && t.type !== type)) return false
-        if (account && t.account_id !== account) return false
-        const hay = `${t.note} ${categoryName(t.category_id)} ${categoryName(t.subcategory_id)} ${t.amount}`
-        return !needle || hay.toLowerCase().includes(needle)
-      }
-      const x = item.transfer
-      if (type !== 'all' && type !== 'transfer') return false
-      if (account && x.from_account_id !== account && x.to_account_id !== account) return false
-      return !needle || `${x.note} ${x.amount} transfer`.toLowerCase().includes(needle)
-    })
-  }, [feed, type, account, q, categoryName])
+    if (!needle) return feed
+    return feed.filter((item) =>
+      item.kind === 'tx'
+        ? `${item.tx.note} ${categoryName(item.tx.category_id)} ${categoryName(item.tx.subcategory_id)} ${item.tx.amount}`.toLowerCase().includes(needle)
+        : `${item.transfer.note} ${item.transfer.amount} transfer`.toLowerCase().includes(needle),
+    )
+  }, [feed, q, categoryName])
 
-  const scoped = reportTransactions.filter((t) => !account || t.account_id === account)
+  const items = useMemo(() => applyFilter(searched, filter, categoryName), [searched, filter, categoryName])
+  const nActive = activeCount(filter)
+
+  const reportIds = useMemo(() => new Set(reportTransactions.map((x) => x.id)), [reportTransactions])
+  const scoped = items.flatMap((i) => (i.kind === 'tx' && reportIds.has(i.tx.id) ? [i.tx] : []))
+  const filterLabel = (() => {
+    if (!nActive) return t('Semua transaksi')
+    if (filter.accounts.length === 1 && nActive === 1) return accounts.find((a) => a.id === filter.accounts[0])?.name ?? t('Tiada akaun')
+    if (filter.kinds.length === 1 && nActive === 1)
+      return filter.kinds[0] === 'income' ? t('Masuk sahaja') : filter.kinds[0] === 'expense' ? t('Keluar sahaja') : t('Transfer sahaja')
+    return t('{n} tapisan aktif', { n: nActive })
+  })()
   const totals = monthTotals(scoped)
   const slices = byCategory(scoped, 'expense').map((c) => ({ ...c, label: categoryName(c.id) }))
   const [y, m] = month.split('-').map(Number)
@@ -93,29 +100,20 @@ function TransactionsInner() {
         </button>
       </div>
 
-      <div className="grid2">
-        <label className="pill pill--select">
+      <div className="fs-bar">
+        <button type="button" className="pill" style={{ flex: 1 }} onClick={() => setSheet(true)}>
           <Icon name="sliders" size={18} />
-          <select value={type} onChange={(e) => setType(e.target.value as TypeFilter)}>
-            <option value="all">{t('Semua transaksi')}</option>
-            <option value="expense">{t('Keluar sahaja')}</option>
-            <option value="income">{t('Masuk sahaja')}</option>
-            <option value="transfer">{t('Transfer sahaja')}</option>
-          </select>
-        </label>
-        <label className="pill pill--select">
-          <Icon name="landmark" size={18} />
-          <select value={account} onChange={(e) => setAccount(e.target.value)}>
-            <option value="">{t('Semua akaun')}</option>
-            {accounts
-              .filter((a) => !a.archived)
-              .map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-          </select>
-        </label>
+          <strong>{filterLabel}</strong>
+          <span style={{ marginLeft: 'auto' }}>⌄</span>
+        </button>
+        {nActive ? (
+          <button type="button" className="pill-nav" onClick={() => setFilter(EMPTY_FILTER)} aria-label={t('Reset')}>
+            ✕
+          </button>
+        ) : null}
+        <button type="button" className={`pill-nav${nActive ? ' on' : ''}`} onClick={() => setSheet(true)} aria-label={t('Tapis & susun')}>
+          <Icon name="filter" size={18} />
+        </button>
       </div>
 
       <div className="card" style={{ padding: 20 }}>
@@ -143,6 +141,10 @@ function TransactionsInner() {
       </div>
 
       <FeedList items={items} emptyText={t('Tiada rekod untuk tapisan ni.')} />
+
+      {sheet ? (
+        <FilterSheet value={filter} onApply={setFilter} onClose={() => setSheet(false)} countFor={(f) => applyFilter(searched, f, categoryName).length} />
+      ) : null}
     </div>
   )
 }

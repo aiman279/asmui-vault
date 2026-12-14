@@ -350,6 +350,12 @@ const TOOLS = [
       properties: { log_id: { type: 'string' }, ignore: { type: 'boolean', description: 'true = ignored, not recorded' } },
     },
   },
+  {
+    name: 'get_goals',
+    description: 'Goals page: monthly budgets (limit, spent this month, left), bills & subscriptions (due day, paid this month), savings goals (target, saved), loans & BNPL (owed, instalments, next due) and who owes who.',
+    inputSchema: { type: 'object', properties: {} },
+    annotations: { readOnlyHint: true },
+  },
 ]
 
 async function monthIncomeSpending(): Promise<Map<string, { income: number; spending: number }>> {
@@ -582,6 +588,42 @@ async function callTool(name: string, a: Row): Promise<unknown> {
         out.push({ ...t, budget: t.budget == null ? null : Number(t.budget), rate: t.rate == null ? null : Number(t.rate), spent: r2(spent), paid_back: r2(back), net_cost: r2(spent - back), entries: txs.length })
       }
       return { trips: out }
+    }
+
+    case 'get_goals': {
+      const month = todayMY().slice(0, 7)
+      const from = dayStart(`${month}-01`)
+      const safe = <T,>(p: Promise<T>, d: T) => p.catch(() => d)
+      const [budgets, spend, bills, billPays, goals, entries, loans, people, ious, cat] = await Promise.all([
+        safe(db<Row[]>(`budgets?select=*&${uid()}`), []),
+        db<Row[]>(`transactions?select=category_id,subcategory_id,amount&${uid()}&type=eq.expense&exclude_from_reports=eq.false&occurred_at=gte.${enc(from)}`),
+        safe(db<Row[]>(`bills?select=*&${uid()}&active=eq.true&order=due_day.asc`), []),
+        safe(db<Row[]>(`bill_payments?select=bill_id,amount&${uid()}&month=eq.${month}`), []),
+        safe(db<Row[]>(`goals?select=*&${uid()}&closed=eq.false`), []),
+        safe(db<Row[]>(`goal_entries?select=goal_id,amount&${uid()}`), []),
+        safe(db<Row[]>(`loans?select=*&${uid()}&closed=eq.false`), []),
+        safe(db<Row[]>(`people?select=id,name&${uid()}`), []),
+        safe(db<Row[]>(`ious?select=*&${uid()}&amount_left=gt.0`), []),
+        categories(),
+      ])
+      const cn = new Map(cat.map((c) => [c.id, c.name]))
+      const spentOn = (c: string) => r2(spend.filter((x) => x.category_id === c || x.subcategory_id === c).reduce((s2, x) => s2 + Number(x.amount), 0))
+      const pn = new Map(people.map((p) => [String(p.id), String(p.name)]))
+      return {
+        month,
+        budgets: budgets.map((b) => ({ name: b.name, category: cn.get(String(b.category_id)) ?? b.category_id, limit: Number(b.amount), spent: spentOn(String(b.category_id)), left: r2(Number(b.amount) - spentOn(String(b.category_id))) })),
+        bills: bills.map((b) => ({ name: b.name, kind: b.kind, amount: b.amount == null ? null : Number(b.amount), cycle: b.cycle, due_day: b.due_day, paid_this_month: billPays.find((p) => p.bill_id === b.id)?.amount ?? null })),
+        savings_goals: goals.map((g) => ({ name: g.name, target: Number(g.target), saved: r2(entries.filter((e) => e.goal_id === g.id).reduce((s2, e) => s2 + Number(e.amount), 0)), deadline: g.deadline })),
+        loans: loans.map((l) => ({
+          name: l.name,
+          kind: l.kind,
+          owed: l.tenure_months != null ? r2(Number(l.monthly_payment) * Math.max(0, Number(l.tenure_months) - Number(l.paid_count))) : Number(l.running_balance ?? 0),
+          monthly_payment: Number(l.monthly_payment),
+          instalments: l.tenure_months != null ? `${l.paid_count} of ${l.tenure_months} paid` : 'running balance',
+          due_day: l.due_day,
+        })),
+        who_owes_who: ious.map((r) => ({ person: pn.get(String(r.person_id)), direction: r.direction, left: Number(r.amount_left), description: r.description, date: r.occurred_on })),
+      }
     }
 
     case 'get_review_queue': {

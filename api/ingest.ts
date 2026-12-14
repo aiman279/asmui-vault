@@ -26,6 +26,11 @@ const OWNER_NAMES = (process.env.OWNER_NAMES ?? '').split(',').map((s) => s.trim
 
 const MATCH_WINDOW_MIN = 20
 const DUPLICATE_WINDOW_MIN = 3
+// Without the owner's name we still pair two sides when they are close in time,
+// the amount matches exactly, only one candidate fits, and one side reads like a transfer.
+const QUICK_MATCH_WINDOW_MIN = 5
+const TRANSFER_HINT =
+  /\b(duitnow|transfer(?:red)?|pindahan|ibg|ibft|fund transfer|instant transfer|received money|received a duitnow|sent money|top ?up|topped up|reload(?:ed)?|cash ?out)\b|received money|you['’]ve received money/i
 
 type Status = 'saved' | 'transfer' | 'review' | 'skipped' | 'duplicate' | 'error'
 
@@ -137,16 +142,25 @@ export async function POST(request: Request): Promise<Response> {
     // 2) Own-account transfer: the other side arrived recently from a different account,
     //    and one side names the owner as sender/recipient (e.g. "from MUHAMAD AIMAN").
     // Merchant rules (e.g. MYTEKSI = Grab) mean real income/spending, never a transfer.
-    if (OWNER_NAMES.length && !(rule && !rule.app)) {
+    if (!(rule && !rule.app)) {
       const opposite: Direction = parsed.direction === 'income' ? 'expense' : 'income'
-      const candidates = await db<{ id: string; account_id: string; counterparty: string | null }[]>(
+      const candidates = await db<{ id: string; account_id: string; counterparty: string | null; raw: string | null; occurred_at: string }[]>(
         `transactions?user_id=eq.${USER_ID}&type=eq.${opposite}&amount=eq.${parsed.amount}` +
           `&source=eq.auto&account_id=neq.${account.id}` +
           `&occurred_at=gte.${encodeURIComponent(minutesAgo(occurredAt, MATCH_WINDOW_MIN))}` +
-          `&order=occurred_at.desc&limit=5&select=id,account_id,counterparty`,
+          `&order=occurred_at.desc&limit=5&select=id,account_id,counterparty,raw,occurred_at`,
       )
-      const selfHere = mentionsOwner(parsed.counterparty ?? '', OWNER_NAMES)
-      const other = candidates.find((c) => selfHere || mentionsOwner(c.counterparty ?? '', OWNER_NAMES))
+      // a) One side names the owner (e.g. "to MUHAMAD AIMAN"): match within 20 minutes.
+      const selfHere = OWNER_NAMES.length > 0 && mentionsOwner(`${parsed.counterparty ?? ''} ${parsed.text}`, OWNER_NAMES)
+      let other = candidates.find(
+        (c) => selfHere || (OWNER_NAMES.length > 0 && mentionsOwner(`${c.counterparty ?? ''} ${c.raw ?? ''}`, OWNER_NAMES)),
+      )
+      // b) No name: exactly one opposite entry within 5 minutes, and either side reads like a transfer.
+      if (!other) {
+        const quickFrom = new Date(minutesAgo(occurredAt, QUICK_MATCH_WINDOW_MIN)).getTime()
+        const close = candidates.filter((c) => new Date(c.occurred_at).getTime() >= quickFrom)
+        if (close.length === 1 && (TRANSFER_HINT.test(parsed.text) || TRANSFER_HINT.test(close[0].raw ?? ''))) other = close[0]
+      }
       if (other) {
         const from = parsed.direction === 'income' ? other.account_id : account.id
         const to = parsed.direction === 'income' ? account.id : other.account_id

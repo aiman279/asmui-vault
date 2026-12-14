@@ -16,7 +16,8 @@ export interface ScanResult {
   summary: string | null
 }
 
-async function shrink(file: File, max = 1600): Promise<string> {
+/** Resize a photo in the browser and return base64 JPEG (no data: prefix). */
+export async function shrink(file: File, max = 1600, quality = 0.82): Promise<string> {
   const url = URL.createObjectURL(file)
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -30,7 +31,7 @@ async function shrink(file: File, max = 1600): Promise<string> {
     canvas.width = Math.round(img.naturalWidth * scale)
     canvas.height = Math.round(img.naturalHeight * scale)
     canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height)
-    return canvas.toDataURL('image/jpeg', 0.82).split(',')[1]
+    return canvas.toDataURL('image/jpeg', quality).split(',')[1]
   } finally {
     URL.revokeObjectURL(url)
   }

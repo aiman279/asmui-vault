@@ -63,6 +63,7 @@ export interface Trip {
   rate: number | null
   note: string
   archived: boolean
+  cover_url?: string | null
 }
 
 export interface Transfer {
