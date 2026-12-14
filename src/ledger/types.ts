@@ -47,6 +47,22 @@ export interface Transaction {
   exclude_from_reports: boolean
   source: TxSource
   raw: string | null
+  trip_id?: string | null
+  original_currency?: string | null
+  original_amount?: number | null
+}
+
+export interface Trip {
+  id: string
+  name: string
+  destination: string
+  start_date: string
+  end_date: string
+  budget: number | null
+  currency: string
+  rate: number | null
+  note: string
+  archived: boolean
 }
 
 export interface Transfer {

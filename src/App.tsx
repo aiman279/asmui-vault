@@ -9,6 +9,7 @@ import { ReviewPage } from './ledger/pages/ReviewPage'
 import { RulesPage } from './ledger/pages/RulesPage'
 import { SetupPage } from './ledger/pages/SetupPage'
 import { TransactionsPage } from './ledger/pages/TransactionsPage'
+import { TravelPage, TripPage } from './ledger/pages/TravelPage'
 import { LockGate } from './ledger/lock'
 import { LedgerProvider } from './ledger/useLedger'
 
@@ -24,6 +25,8 @@ export default function App() {
               <Route path="tx" element={<TransactionsPage />} />
               <Route path="driver" element={<DriverPage />} />
               <Route path="more" element={<MorePage />} />
+              <Route path="travel" element={<TravelPage />} />
+              <Route path="travel/:id" element={<TripPage />} />
               <Route path="akaun" element={<AccountsPage />} />
               <Route path="semak" element={<ReviewPage />} />
               <Route path="peraturan" element={<RulesPage />} />

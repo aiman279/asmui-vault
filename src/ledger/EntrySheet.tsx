@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { Icon } from './icons'
 import { catMeta } from './meta'
 import { localParts, nowParts, toIso } from './time'
@@ -6,9 +6,10 @@ import type { Transaction, Transfer, TxType } from './types'
 import { Sheet } from './ui'
 import { useLedger } from './useLedger'
 import { catLabel, t } from './i18n'
+import { scanReceipt, type ScanResult } from './scan'
 
 export type EntryTarget =
-  | { mode: 'new'; kind?: TxType | 'transfer'; accountId?: string; category?: string; note?: string }
+  | { mode: 'new'; kind?: TxType | 'transfer'; accountId?: string; category?: string; note?: string; scanFile?: File; tripId?: string }
   | { mode: 'edit-tx'; tx: Transaction }
   | { mode: 'edit-transfer'; transfer: Transfer }
 
@@ -37,9 +38,13 @@ export function EntryProvider({ children }: { children: ReactNode }) {
 type Kind = TxType | 'transfer'
 
 function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => void }) {
-  const { accounts, categories, saveTransaction, deleteTransaction, saveTransfer, deleteTransfer, convertToTransfer } =
+  const { accounts, categories, trips, saveTransaction, deleteTransaction, saveTransfer, deleteTransfer, convertToTransfer } =
     useLedger()
   const active = accounts.filter((a) => !a.archived)
+  const today = nowParts().date
+  // Trips worth offering: not archived and not over for more than 30 days (plus the one already picked).
+  const cutoff = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10)
+  const ongoing = trips.find((x) => !x.archived && x.start_date <= today && x.end_date >= today)
 
   const init = useMemo(() => {
     if (target.mode === 'edit-tx') {
@@ -53,6 +58,8 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
         sub: t.subcategory_id ?? '',
         note: t.note,
         exclude: t.exclude_from_reports,
+        trip: t.trip_id ?? '',
+        fx: t.original_amount != null ? String(t.original_amount) : '',
         ...localParts(t.occurred_at),
       }
     }
@@ -67,6 +74,8 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
         sub: '',
         note: t.note,
         exclude: false,
+        trip: '',
+        fx: '',
         ...localParts(t.occurred_at),
       }
     }
@@ -80,6 +89,8 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
       sub: '',
       note: target.note ?? '',
       exclude: false,
+      trip: target.tripId ?? (kind === 'expense' ? (ongoing?.id ?? '') : ''),
+      fx: '',
       ...nowParts(),
     }
   }, [target]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -88,9 +99,58 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
   const [busy, setBusy] = useState(false)
   const [convertTo, setConvertTo] = useState('')
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((p) => ({ ...p, [k]: v }))
+  const [scanning, setScanning] = useState(false)
+  const [scanMsg, setScanMsg] = useState('')
+
+  function applyScan(r: ScanResult) {
+    const cat = categories.find((c) => c.id === r.category && !c.parent_id) ? r.category : 'other'
+    const sub = r.subcategory && categories.some((c) => c.id === r.subcategory && c.parent_id === cat) ? r.subcategory : ''
+    // Cash receipts go to the cash account (e.g. Rezeki) when there is one.
+    const cash = r.payment === 'cash' ? active.find((a) => a.type === 'cash') : undefined
+    const note = [r.merchant, r.fuel_type && r.litres ? `${r.fuel_type} ${r.litres}L` : r.summary].filter(Boolean).join(' · ')
+    setF((p) => ({
+      ...p,
+      kind: 'expense',
+      amount: r.amount != null ? String(r.amount) : p.amount,
+      category: cat,
+      sub,
+      note: note || p.note,
+      account: cash?.id ?? p.account,
+      date: r.date && /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r.date : p.date,
+      time: r.time && /^\d{2}:\d{2}$/.test(r.time) ? r.time : p.time,
+    }))
+    setScanMsg(r.amount != null ? t('Siap. Semak dulu sebelum simpan.') : t('Jumlah tak jelas, isi sendiri.'))
+  }
+
+  async function runScan(file: File) {
+    setScanning(true)
+    setScanMsg('')
+    try {
+      applyScan(await scanReceipt(file))
+    } catch (err) {
+      setScanMsg((err as Error).message)
+    } finally {
+      setScanning(false)
+    }
+  }
+
+  useEffect(() => {
+    if (target.mode === 'new' && target.scanFile) void runScan(target.scanFile)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const editing = target.mode !== 'new'
   const isTransfer = f.kind === 'transfer'
+  const trip = trips.find((x) => x.id === f.trip)
+  const tripOptions = trips.filter((x) => x.id === f.trip || (!x.archived && x.end_date >= cutoff))
+  const foreign = trip && trip.currency !== 'MYR' ? trip : null
+
+  function setFx(v: string) {
+    setF((p) => {
+      const n = Number(v)
+      const rate = foreign?.rate
+      return { ...p, fx: v, amount: rate && v && Number.isFinite(n) ? (Math.round(n * rate * 100) / 100).toFixed(2) : p.amount }
+    })
+  }
   const mains = categories.filter((c) => !c.parent_id && (c.kind === 'both' || c.kind === f.kind))
   const subs = categories.filter((c) => c.parent_id === f.category)
 
@@ -122,6 +182,9 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
             note: f.note.trim(),
             occurred_at,
             exclude_from_reports: f.exclude,
+            trip_id: f.trip || null,
+            original_currency: trip && trip.currency !== 'MYR' && f.fx ? trip.currency : null,
+            original_amount: trip && trip.currency !== 'MYR' && f.fx ? Math.round(Number(f.fx) * 100) / 100 : null,
           },
           target.mode === 'edit-tx' ? target.tx.id : undefined,
         )
@@ -157,7 +220,7 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
     }
   }
 
-  const title = editing ? 'Edit' : isTransfer ? 'Transfer' : f.kind === 'income' ? 'Duit masuk' : t('Belanja')
+  const title = editing ? 'Edit' : isTransfer ? 'Transfer' : f.kind === 'income' ? t('Duit masuk') : t('Belanja')
 
   return (
     <Sheet title={title} onClose={onClose}>
@@ -166,11 +229,31 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
           <div className="seg">
             {(editing ? (['expense', 'income'] as Kind[]) : (['expense', 'income', 'transfer'] as Kind[])).map((k) => (
               <button key={k} type="button" className={f.kind === k ? 'on' : ''} onClick={() => pickKind(k)}>
-                {k === 'expense' ? 'Keluar' : k === 'income' ? 'Masuk' : 'Transfer'}
+                {k === 'expense' ? t('Keluar') : k === 'income' ? t('Masuk') : 'Transfer'}
               </button>
             ))}
           </div>
         ) : null}
+
+        {!editing && !isTransfer ? (
+          <label className={`scan-btn${scanning ? ' busy' : ''}`}>
+            <Icon name={scanning ? 'receipt' : 'camera'} size={18} />
+            {scanning ? t('AI tengah baca resit…') : t('Scan resit')}
+            <input
+              type="file"
+              accept="image/*"
+              capture="environment"
+              hidden
+              disabled={scanning}
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                e.target.value = ''
+                if (file) void runScan(file)
+              }}
+            />
+          </label>
+        ) : null}
+        {scanMsg ? <p className="small muted" style={{ margin: '-4px 4px 0' }}>{scanMsg}</p> : null}
 
         <label className="amount">
           <span>RM</span>
@@ -182,7 +265,7 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
             placeholder="0.00"
             value={f.amount}
             onChange={(e) => set('amount', e.target.value)}
-            autoFocus={!editing}
+            autoFocus={!editing && !(target.mode === 'new' && target.scanFile)}
             required
           />
         </label>
@@ -250,6 +333,40 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
             </div>
           </>
         )}
+
+        {!isTransfer && tripOptions.length ? (
+          <div className="stack" style={{ gap: 8 }}>
+            <span className="small muted" style={{ padding: '0 4px' }}>
+              {t('Trip')}
+            </span>
+            <div className="chips">
+              <button type="button" className={`chip${!f.trip ? ' on' : ''}`} onClick={() => setF((p) => ({ ...p, trip: '', fx: '' }))}>
+                {t('Tiada')}
+              </button>
+              {tripOptions.map((x) => (
+                <button
+                  key={x.id}
+                  type="button"
+                  className={`chip${f.trip === x.id ? ' on' : ''}`}
+                  onClick={() => setF((p) => ({ ...p, trip: x.id, fx: x.id === p.trip ? p.fx : '' }))}
+                >
+                  <Icon name="plane" size={15} /> {x.name}
+                </button>
+              ))}
+            </div>
+            {foreign ? (
+              <label className="field">
+                {t('Jumlah dalam {cur}', { cur: foreign.currency })}
+                <input inputMode="decimal" type="number" step="0.01" min="0" placeholder="0.00" value={f.fx} onChange={(e) => setFx(e.target.value)} />
+                <span className="small faint">
+                  {foreign.rate
+                    ? t('1 {cur} = RM{rate} · RM dikira automatik', { cur: foreign.currency, rate: foreign.rate })
+                    : t('Set kadar tukaran dalam trip untuk kira RM automatik')}
+                </span>
+              </label>
+            ) : null}
+          </div>
+        ) : null}
 
         <label className="field">
           {t('Catatan')}

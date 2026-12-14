@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
-import { getSession } from '../../lib/sb'
+import { displayName } from '../../lib/sb'
 import { useEntry } from '../EntrySheet'
 import { autoLogo, LogoTile } from '../BankPicker'
 import { FeedRow } from '../FeedList'
@@ -52,12 +52,14 @@ function HomeInner() {
   })
   const [index, setIndex] = useState(0)
   const [drag, setDrag] = useState(0)
-  const startX = useRef<number | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const gesture = useRef<{ x: number; y: number; t: number; axis: 'x' | 'y' | null } | null>(null)
+  const deckRef = useRef<HTMLDivElement>(null)
 
   const visible = balances.filter((b) => !b.archived)
   const total = visible.filter((b) => b.in_total !== false).reduce((s, b) => s + b.balance, 0)
   const current = visible[Math.min(index, visible.length - 1)]
-  const name = (getSession()?.user.email ?? '').split('@')[0]
+  const name = displayName()
 
   const perAccount = useMemo(() => {
     const map = new Map<string, { income: number; spent: number }>()
@@ -94,18 +96,42 @@ function HomeInner() {
   }
 
   const count = visible.length
-  const go = (delta: number) => count && setIndex((i) => (i + delta + count) % count)
+  const last = Math.max(0, count - 1)
+  const width = () => deckRef.current?.offsetWidth || 320
 
-  function onTouchStart(e: React.TouchEvent) {
-    startX.current = e.touches[0].clientX
+  // Swipe: the front card follows the finger, the next card grows in behind it.
+  // No wrap-around: at the first/last card the drag resists like a rubber band.
+  function onPointerDown(e: React.PointerEvent) {
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    gesture.current = { x: e.clientX, y: e.clientY, t: performance.now(), axis: null }
   }
-  function onTouchMove(e: React.TouchEvent) {
-    if (startX.current !== null) setDrag(e.touches[0].clientX - startX.current)
+  function onPointerMove(e: React.PointerEvent) {
+    const g = gesture.current
+    if (!g) return
+    const dx = e.clientX - g.x
+    const dy = e.clientY - g.y
+    if (!g.axis) {
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return
+      g.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'
+      if (g.axis === 'x') {
+        setDragging(true)
+        ;(e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId)
+      }
+    }
+    if (g.axis !== 'x') return
+    const atEdge = (index === 0 && dx > 0) || (index === last && dx < 0)
+    setDrag(atEdge ? dx * 0.25 : dx)
   }
-  function onTouchEnd() {
-    if (drag < -50) go(1)
-    else if (drag > 50) go(-1)
-    startX.current = null
+  function onPointerUp(e: React.PointerEvent) {
+    const g = gesture.current
+    gesture.current = null
+    if (!g || g.axis !== 'x') return
+    const dx = e.clientX - g.x
+    const velocity = dx / Math.max(1, performance.now() - g.t) // px per ms
+    const threshold = width() * 0.25
+    if ((dx < -threshold || velocity < -0.45) && index < last) setIndex(index + 1)
+    else if ((dx > threshold || velocity > 0.45) && index > 0) setIndex(index - 1)
+    setDragging(false)
     setDrag(0)
   }
 
@@ -114,14 +140,16 @@ function HomeInner() {
     { to: '/driver', icon: 'steering', label: 'Driver' },
     { to: '/semak', icon: 'bell', label: t('Semak'), badge: reviewCount },
     { to: '/akaun', icon: 'landmark', label: t('Akaun') },
-    { to: '/peraturan', icon: 'sliders', label: t('Peraturan') },
+    { to: '/travel', icon: 'plane', label: t('Travel') },
   ]
 
   return (
     <div className="stack">
       <div className="top">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span className="avatar">{(name[0] ?? 'S').toUpperCase()}</span>
+          <Link to="/more" className="avatar" aria-label={t('Nickname')}>
+            {(name[0] ?? 'S').toUpperCase()}
+          </Link>
           <span style={{ fontSize: '1.15rem', fontWeight: 600 }}>{t('Hi, {name}', { name: name || t('kau') })}</span>
         </div>
         <Link to="/semak" className="round-btn" aria-label="Notification">
@@ -139,7 +167,7 @@ function HomeInner() {
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 2px' }}>
         <span className="muted">{t('Jumlah baki')}</span>
         <strong style={{ fontSize: '1.2rem', fontVariantNumeric: 'tabular-nums' }}>{fmt(round2(total))}</strong>
-        <button type="button" className="eye" onClick={toggleHidden} aria-label={hidden ? 'Tunjuk baki' : t('Sorok baki')}>
+        <button type="button" className="eye" onClick={toggleHidden} aria-label={hidden ? t('Tunjuk baki') : t('Sorok baki')}>
           <Icon name={hidden ? 'eyeOff' : 'eye'} size={18} />
         </button>
       </div>
@@ -154,21 +182,53 @@ function HomeInner() {
         <button type="button" onClick={() => open({ mode: 'new', kind: 'transfer' })}>
           <Icon name="transfer" size={16} /> Transfer
         </button>
+        <label className="quick__btn">
+          <Icon name="camera" size={16} /> {t('Scan resit')}
+          <input
+            type="file"
+            accept="image/*"
+            capture="environment"
+            hidden
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              e.target.value = ''
+              if (file) open({ mode: 'new', kind: 'expense', scanFile: file })
+            }}
+          />
+        </label>
       </div>
 
-      <div className="deck" onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
+      <div
+        ref={deckRef}
+        className={`deck${dragging ? ' dragging' : ''}`}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+      >
         {visible.map((b, i) => {
-          const pos = (i - index + count) % count
-          const front = pos === 0
-          const layer: CSSProperties = front
-            ? { transform: `translateX(${drag}px) rotate(${drag / 40}deg)`, zIndex: count, transition: drag ? 'none' : undefined }
-            : {
-                transform: `translateX(${pos * 14}px) scale(${1 - pos * 0.06})`,
-                zIndex: count - pos,
-                opacity: pos > 2 ? 0 : 1,
-                filter: `brightness(${1 - pos * 0.25})`,
-                pointerEvents: 'none',
-              }
+          // rel: 0 = front, 1/2 = stacked behind, <0 = already swiped away to the left.
+          const rel = i - index - drag / width()
+          const front = i === index
+          const w = width()
+          let layer: CSSProperties
+          if (rel < 0) {
+            layer = {
+              transform: `translateX(${rel * w * 1.08}px) rotate(${rel * 6}deg)`,
+              opacity: Math.max(0, 1 + rel * 1.2),
+              zIndex: count + 1,
+              pointerEvents: 'none',
+            }
+          } else {
+            const r = Math.min(rel, 3)
+            layer = {
+              transform: `translateX(${r * 14}px) scale(${1 - r * 0.06})`,
+              zIndex: count - i,
+              opacity: rel > 2.5 ? 0 : 1,
+              filter: `brightness(${1 - Math.min(r, 2) * 0.22})`,
+              pointerEvents: front ? undefined : 'none',
+            }
+          }
           const c = accountColor(b)
           const m = perAccount.get(b.id) ?? { income: 0, spent: 0 }
           const meta = accountMeta(b.type)
@@ -178,7 +238,7 @@ function HomeInner() {
               key={b.id}
               className="acard"
               aria-hidden={!front}
-              onClick={() => !front && setIndex(i)}
+              onClick={() => !front && !dragging && setIndex(i)}
               style={{
                 ...layer,
                 background: `radial-gradient(120% 85% at 100% 100%, ${c}55 0%, ${c}14 38%, transparent 62%), linear-gradient(165deg, #202023 0%, #141416 55%, #0e0e10 100%)`,

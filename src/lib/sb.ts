@@ -11,7 +11,7 @@ export interface Session {
   access_token: string
   refresh_token: string
   expires_at: number // unix seconds
-  user: { id: string; email?: string }
+  user: { id: string; email?: string; nickname?: string }
 }
 
 type Listener = (s: Session | null) => void
@@ -52,7 +52,7 @@ interface TokenResponse {
   access_token: string
   refresh_token: string
   expires_in: number
-  user: { id: string; email?: string }
+  user: { id: string; email?: string; user_metadata?: { nickname?: string } }
   error_description?: string
   msg?: string
 }
@@ -62,7 +62,7 @@ function toSession(r: TokenResponse): Session {
     access_token: r.access_token,
     refresh_token: r.refresh_token,
     expires_at: Math.floor(Date.now() / 1000) + (r.expires_in ?? 3600),
-    user: { id: r.user.id, email: r.user.email },
+    user: { id: r.user.id, email: r.user.email, nickname: r.user.user_metadata?.nickname },
   }
 }
 
@@ -144,4 +144,27 @@ export async function rest<T = unknown>(path: string, init: RequestInit = {}): P
     throw new Error(msg || `Ralat ${res.status}`)
   }
   return (text ? JSON.parse(text) : null) as T
+}
+
+/** Display name: nickname if set, else the part of the email before @. */
+export function displayName(): string {
+  const u = session?.user
+  return u?.nickname?.trim() || (u?.email ?? '').split('@')[0]
+}
+
+/** Save a nickname on the Supabase user (user_metadata), so it follows the account to every device. */
+export async function updateNickname(nickname: string): Promise<void> {
+  const token = await ensureFresh()
+  const res = await fetch(`${URL_BASE}/auth/v1/user`, {
+    method: 'PUT',
+    headers: { apikey: ANON_KEY, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ data: { nickname: nickname.trim() } }),
+  })
+  if (!res.ok) throw new Error(`Ralat ${res.status}`)
+  if (session) setSession({ ...session, user: { ...session.user, nickname: nickname.trim() } })
+}
+
+/** Fresh access token for calling our own /api routes. */
+export async function accessToken(): Promise<string> {
+  return ensureFresh()
 }

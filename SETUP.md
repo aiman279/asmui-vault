@@ -83,3 +83,10 @@ Teks asal setiap notification disimpan (`raw`) — kalau parser salah baca forma
 
 - Bil & pinjaman (auto-tick), Who Owes Who, bajet kategori, trip.
 - MCP server supaya Claude boleh urus Sidecash terus (macam connector Belanje).
+
+## Scan resit (AI)
+
+1. Dapatkan API key di https://console.anthropic.com → API Keys (perlu tambah kredit, kos ~sen per resit).
+2. Vercel → Settings → Environment Variables: `ANTHROPIC_API_KEY` = key tu (Production).
+3. Deploy semula. Semak: buka `/api/scan` → `configured: true`.
+4. Dalam app: Home → **Scan resit**, atau butang Scan dalam borang tambah rekod.

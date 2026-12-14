@@ -19,6 +19,7 @@ import type {
   Rule,
   Transaction,
   Transfer,
+  Trip,
 } from './types'
 
 type TxInput = Omit<Transaction, 'id' | 'raw' | 'counterparty' | 'source'> & {
@@ -27,6 +28,7 @@ type TxInput = Omit<Transaction, 'id' | 'raw' | 'counterparty' | 'source'> & {
 type TransferInput = Omit<Transfer, 'id' | 'source'>
 type AccountInput = Omit<Account, 'id'> & { id?: string }
 type RuleInput = Omit<Rule, 'id'> & { id?: string }
+type TripInput = Omit<Trip, 'id'> & { id?: string }
 
 interface LedgerValue {
   configured: boolean
@@ -56,6 +58,11 @@ interface LedgerValue {
   saveAccount: (data: AccountInput) => Promise<void>
   saveRule: (data: RuleInput) => Promise<void>
   deleteRule: (id: string) => Promise<void>
+  trips: Trip[]
+  saveTrip: (data: TripInput) => Promise<void>
+  deleteTrip: (id: string) => Promise<void>
+  /** All entries of one trip, any month. */
+  loadTripTransactions: (tripId: string) => Promise<Transaction[]>
   loadLog: (limit?: number) => Promise<IngestLog[]>
   resolveLog: (id: string, patch?: Partial<IngestLog>) => Promise<void>
 }
@@ -76,6 +83,7 @@ export function LedgerProvider({ children }: { children: ReactNode }) {
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [transfers, setTransfers] = useState<Transfer[]>([])
   const [reviewCount, setReviewCount] = useState(0)
+  const [trips, setTrips] = useState<Trip[]>([])
 
   useEffect(() => onSessionChange(setSession), [])
 
@@ -86,7 +94,7 @@ export function LedgerProvider({ children }: { children: ReactNode }) {
     try {
       const { from, to } = monthRange(month)
       const range = `occurred_at=gte.${encodeURIComponent(from)}&occurred_at=lt.${encodeURIComponent(to)}`
-      const [acc, bal, cat, rul, tx, tr, rev] = await Promise.all([
+      const [acc, bal, cat, rul, tx, tr, rev, trp] = await Promise.all([
         rest<Account[]>('accounts?select=*&order=sort.asc,name.asc'),
         rest<AccountBalance[]>('account_balances?select=*&order=sort.asc'),
         rest<Category[]>('categories?select=id,name,kind,parent_id,sort&order=sort.asc'),
@@ -94,6 +102,8 @@ export function LedgerProvider({ children }: { children: ReactNode }) {
         rest<Transaction[]>(`transactions?select=*&${range}&order=occurred_at.desc`),
         rest<Transfer[]>(`transfers?select=*&${range}&order=occurred_at.desc`),
         rest<{ id: string }[]>('ingest_log?select=id&status=eq.review&resolved=eq.false'),
+        // trips table comes with migration 004; before that, just show no trips.
+        rest<Trip[]>('trips?select=*&order=start_date.desc').catch(() => [] as Trip[]),
       ])
       setAccounts(acc)
       setBalances(bal.map((b) => ({ ...b, balance: Number(b.balance) })))
@@ -102,6 +112,7 @@ export function LedgerProvider({ children }: { children: ReactNode }) {
       setTransactions(tx.map((t) => ({ ...t, amount: Number(t.amount) })))
       setTransfers(tr.map((t) => ({ ...t, amount: Number(t.amount) })))
       setReviewCount(rev.length)
+      setTrips(trp.map((x) => ({ ...x, budget: x.budget == null ? null : Number(x.budget), rate: x.rate == null ? null : Number(x.rate) })))
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -236,6 +247,27 @@ export function LedgerProvider({ children }: { children: ReactNode }) {
     [run],
   )
 
+  const saveTrip = useCallback(
+    ({ id, ...data }: TripInput) =>
+      run(() =>
+        id
+          ? rest(`trips?id=eq.${id}`, { method: 'PATCH', body: json(data) })
+          : rest('trips', { method: 'POST', body: json(data) }),
+      ),
+    [run],
+  )
+
+  const deleteTrip = useCallback((id: string) => run(() => rest(`trips?id=eq.${id}`, { method: 'DELETE' })), [run])
+
+  const loadTripTransactions = useCallback(
+    async (tripId: string) =>
+      (await rest<Transaction[]>(`transactions?select=*&trip_id=eq.${tripId}&order=occurred_at.desc`)).map((t) => ({
+        ...t,
+        amount: Number(t.amount),
+      })),
+    [],
+  )
+
   const loadLog = useCallback(
     (limit = 50) => rest<IngestLog[]>(`ingest_log?select=*&order=received_at.desc&limit=${limit}`),
     [],
@@ -274,6 +306,10 @@ export function LedgerProvider({ children }: { children: ReactNode }) {
     saveAccount,
     saveRule,
     deleteRule,
+    trips,
+    saveTrip,
+    deleteTrip,
+    loadTripTransactions,
     loadLog,
     resolveLog,
   }

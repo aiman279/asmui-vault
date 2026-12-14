@@ -41,7 +41,8 @@ export function FeedRow({ item }: { item: FeedItem }) {
           {t.note || categoryName(cat)}
         </span>
         <span className="row__meta" style={{ display: 'block' }}>
-          {categoryName(cat)} · {accountName(t.account_id)} · {localParts(t.occurred_at).time}
+          {categoryName(cat)} · {t.account_id ? accountName(t.account_id) : tr('Tiada akaun')} · {localParts(t.occurred_at).time}
+          {t.original_currency && t.original_amount != null ? ` · ${t.original_currency} ${Number(t.original_amount).toLocaleString('en-MY')}` : ''}
           {t.source === 'auto' ? ' · auto' : ''}
           {t.exclude_from_reports ? ` · ${tr('tak dikira')}` : ''}
         </span>

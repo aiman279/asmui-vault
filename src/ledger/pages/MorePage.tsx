@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { getSession, signOut } from '../../lib/sb'
+import { getSession, signOut, updateNickname } from '../../lib/sb'
 import { Badge, type IconName } from '../icons'
 import { lockSupported, useLock } from '../lock'
 import { LedgerGate, Top } from '../ui'
@@ -20,6 +20,7 @@ function MoreInner() {
   const items = [
     { to: '/akaun', icon: 'landmark' as IconName, tone: '#4f9dff', title: t('Akaun'), meta: t('{n} akaun · baki & notification app', { n: accounts.filter((a) => !a.archived).length }) },
     { to: '/semak', icon: 'bell' as IconName, tone: '#ffb340', title: t('Semak notification'), meta: t('Yang tak pasti & log terkini'), badge: reviewCount },
+    { to: '/travel', icon: 'plane' as IconName, tone: '#5ac8fa', title: t('Travel'), meta: t('Trip, bajet & mata wang asing') },
     { to: '/peraturan', icon: 'sliders' as IconName, tone: '#7d7aff', title: t('Peraturan auto'), meta: t('{n} peraturan kategori', { n: rules.length }) },
     { to: '/setup', icon: 'link' as IconName, tone: '#32d74b', title: t('Setup Shortcut'), meta: t('Sambung notification bank & Apple Pay') },
   ]
@@ -46,6 +47,8 @@ function MoreInner() {
           ))}
         </div>
       </div>
+
+      <NicknameRow />
 
       <div className="card card--flush">
         <div className="row">
@@ -79,6 +82,51 @@ function MoreInner() {
       <p className="faint small" style={{ textAlign: 'center' }}>
         Sidecash v2.0
       </p>
+    </div>
+  )
+}
+
+function NicknameRow() {
+  const saved = getSession()?.user.nickname ?? ''
+  const [value, setValue] = useState(saved)
+  const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+
+  async function save() {
+    if (value.trim() === saved.trim()) return
+    setState('saving')
+    try {
+      await updateNickname(value)
+      setState('saved')
+    } catch {
+      setState('error')
+    }
+  }
+
+  return (
+    <div className="card card--flush">
+      <div className="row">
+        <Badge name="user" tone="#ff9f0a" />
+        <span className="row__main">
+          <span className="row__title" style={{ display: 'block' }}>
+            {t('Nickname')}
+          </span>
+          <span className="row__meta" style={{ display: 'block' }}>
+            {state === 'saving' ? t('Menyimpan…') : state === 'saved' ? t('Disimpan') : state === 'error' ? t('Tak berjaya simpan') : t('Nama untuk "Hi" di Home')}
+          </span>
+        </span>
+        <input
+          className="nick-input"
+          value={value}
+          maxLength={20}
+          placeholder={t('Contoh: Aiman')}
+          onChange={(e) => {
+            setValue(e.target.value)
+            setState('idle')
+          }}
+          onBlur={() => void save()}
+          onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+        />
+      </div>
     </div>
   )
 }
