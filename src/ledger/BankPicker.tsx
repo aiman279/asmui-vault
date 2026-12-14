@@ -7,6 +7,7 @@ export const BANKS: { slug: string; name: string; color: string }[] = [
   { slug: 'aeon', name: 'AEON Bank', color: '#b5179e' },
   { slug: 'tng', name: 'TNG eWallet', color: '#1f6feb' },
   { slug: 'kwsp', name: 'KWSP', color: '#0f9d58' },
+  { slug: 'rezeki', name: 'Rezeki', color: '#ffffff' },
   { slug: 'asb', name: 'ASB', color: '#e0a100' },
   { slug: 'bank-islam', name: 'Bank Islam', color: '#c2185b' },
   { slug: 'bsn', name: 'BSN', color: '#2a9d8f' },
