@@ -27,6 +27,8 @@ export interface AccountLite {
   name: string
   notify_apps: string[]
   archived?: boolean
+  /** The bank app does not notify money coming in (e.g. MAE): own transfers into it are assumed. */
+  no_incoming_alerts?: boolean
 }
 
 const AMOUNT_RE =
@@ -37,7 +39,7 @@ const AMOUNT_RE =
 const INCOME_RE =
   /\b(received|receive|you got|credited|dikreditkan|terima|diterima|masuk ke akaun|incoming|deposit(?:ed)?|refund(?:ed)?|cash ?back|sent you|transferred you|duitnow received|money in|(?:in)?to your e-?wallet)\b/i
 const EXPENSE_RE =
-  /\b(paid|pay(?:ment)?|spent|spend|debited|didebitkan|deducted|purchase[ds]?|bayar(?:an)?|dibayar|belanja|sent|transfer(?:red)? to|you have transferred|successfully transferred|transferred\s+rm|withdraw(?:al|n)?|pengeluaran|charged|sale debit|reload(?:ed)?|top ?up)\b/i
+  /\b(paid|pay(?:ment)?|spent|spend|debited|didebitkan|deducted|purchase[ds]?|bayar(?:an)?|dibayar|belanja|sent|transfer(?:red)? to|you have transferred|successfully transferred|transferred\s+rm|withdraw(?:al|n)?|pengeluaran|charged|sale debit|reload(?:ed)?|top ?up|duitnow qr for|qr payment|scan & pay)\b/i
 
 export function normalizeAmount(raw: unknown): number | null {
   if (typeof raw === 'number') return Number.isFinite(raw) && raw > 0 ? round2(raw) : null
@@ -76,8 +78,10 @@ export function parseAlert(title: string, body: string): ParsedAlert {
       ? [re('at|di'), re('to|kepada|ke'), re('from|daripada|dari')]
       : [re('from|daripada|dari'), re('to|kepada|ke'), re('at|di')]
   let counterparty: string | null = null
+  // Bank boilerplate ("Call the no at the back of your card…") is not a merchant.
+  const cpText = text.replace(/[^.!]*\b(call|hubungi|if you need assistance|if this wasn't you)\b[^.!]*[.!]?/gi, ' ')
   for (const r of order) {
-    const hit = text.match(r)
+    const hit = cpText.match(r)
     if (!hit) continue
     const name = cleanName(hit[1])
     if (name && !/^(your|akaun anda|you|anda)\b/i.test(name)) {

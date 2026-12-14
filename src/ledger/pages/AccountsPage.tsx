@@ -88,6 +88,7 @@ function AccountSheet({ account, onClose, onReconcile }: { account: Account | nu
   const [apps, setApps] = useState((account?.notify_apps ?? []).join(', '))
   const [archived, setArchived] = useState(account?.archived ?? false)
   const [inTotal, setInTotal] = useState(account?.in_total ?? true)
+  const [silent, setSilent] = useState(account?.no_incoming_alerts ?? false)
   const [note, setNote] = useState(account?.note ?? '')
   const [logo, setLogo] = useState(account?.logo_url ?? '')
   const [busy, setBusy] = useState(false)
@@ -105,6 +106,7 @@ function AccountSheet({ account, onClose, onReconcile }: { account: Account | nu
         sort: account?.sort ?? accounts.length + 1,
         archived,
         in_total: inTotal,
+        no_incoming_alerts: silent,
         note: note.trim(),
         logo_url: logo.trim() || null,
       })
@@ -157,6 +159,11 @@ function AccountSheet({ account, onClose, onReconcile }: { account: Account | nu
           <input type="checkbox" checked={inTotal} onChange={(e) => setInTotal(e.target.checked)} />
           {t('Kira dalam "Jumlah baki" dan laporan bulanan')}
         </label>
+        <label className="check">
+          <input type="checkbox" checked={silent} onChange={(e) => setSilent(e.target.checked)} />
+          {t('App bank ni tak bagi notification duit masuk (contoh MAE)')}
+        </label>
+        {silent ? <p className="small faint" style={{ marginTop: -6 }}>{t('Transfer keluar ke nama kau sendiri yang takde pasangan akan dianggap masuk ke akaun ni.')}</p> : null}
         {account ? (
           <label className="check">
             <input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} />

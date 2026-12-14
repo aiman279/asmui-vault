@@ -203,7 +203,7 @@ export async function POST(request: Request): Promise<Response> {
 
   try {
     const [accounts, rules] = await Promise.all([
-      db<AccountLite[]>(`accounts?user_id=eq.${USER_ID}&select=id,name,notify_apps,archived`),
+      db<AccountLite[]>(`accounts?user_id=eq.${USER_ID}&select=*`),
       db<Rule[]>(`rules?user_id=eq.${USER_ID}&enabled=eq.true&select=*`),
     ])
 
@@ -291,6 +291,46 @@ export async function POST(request: Request): Promise<Response> {
         const name = (id: string) => accounts.find((a) => a.id === id)?.name ?? '?'
         await notify({ title: `Transfer ${rm(parsed.amount)}`, body: `${name(from)} → ${name(to)}`, url: '/tx', tag: `tr-${transfer.id}` })
         return await log('transfer', `Transfer RM${parsed.amount.toFixed(2)} dipadankan`, { parsed, transfer_id: transfer.id })
+      }
+
+      const silent = accounts.filter((a) => a.no_incoming_alerts && !a.archived && a.id !== account.id)
+
+      // c) Money in, but an earlier own-transfer was assumed to go to a silent account (e.g. Maybank):
+      //    it actually landed here, so point that transfer at this account instead of adding income.
+      if (parsed.direction === 'income' && silent.length) {
+        const [assumed] = await db<{ id: string; from_account_id: string }[]>(
+          `transfers?user_id=eq.${USER_ID}&source=eq.auto&amount=eq.${parsed.amount}&note=like.Auto*tiada%20notification*` +
+            `&to_account_id=in.(${silent.map((a) => a.id).join(',')})&from_account_id=neq.${account.id}` +
+            `&occurred_at=gte.${encodeURIComponent(minutesAgo(occurredAt, MATCH_WINDOW_MIN))}&order=occurred_at.desc&limit=1&select=id,from_account_id`,
+        )
+        if (assumed) {
+          await db(`transfers?id=eq.${assumed.id}`, {
+            method: 'PATCH',
+            headers: { Prefer: 'return=minimal' },
+            body: JSON.stringify({ to_account_id: account.id, note: 'Auto: transfer antara akaun sendiri' }),
+          })
+          return await log('transfer', `Transfer RM${parsed.amount.toFixed(2)} dipadankan (dibetulkan ke ${account.name})`, { parsed, transfer_id: assumed.id })
+        }
+      }
+
+      // d) Money out to the owner's own name, nothing to pair with, and exactly one account never
+      //    notifies money in (MAE): it went there. Record the transfer straight away.
+      if (parsed.direction === 'expense' && selfHere && silent.length === 1) {
+        const to = silent[0]
+        const [transfer] = await db<{ id: string }[]>('transfers', {
+          method: 'POST',
+          body: JSON.stringify({
+            user_id: USER_ID,
+            from_account_id: account.id,
+            to_account_id: to.id,
+            amount: parsed.amount,
+            occurred_at: occurredAt,
+            note: `Auto: ke ${to.name} (tiada notification duit masuk)`,
+            source: 'auto',
+          }),
+        })
+        await notify({ title: `Transfer ${rm(parsed.amount)}`, body: `${account.name} → ${to.name}`, url: '/tx', tag: `tr-${transfer.id}` })
+        return await log('transfer', `Transfer RM${parsed.amount.toFixed(2)} ke ${to.name} (diandaikan)`, { parsed, transfer_id: transfer.id })
       }
     }
 

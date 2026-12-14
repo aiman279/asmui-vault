@@ -507,6 +507,8 @@ const EN: Record<string, string> = {
   "{n} transaksi · {m} baru · {e} dah ada": "{n} transactions · {m} new · {e} already in",
   "Upload logo": "Upload logo",
   "Tekan ikon kamera untuk upload logo sendiri (screenshot atau gambar). Ia dipotong segi empat dan disimpan dengan akaun ni.": "Tap the camera to upload your own logo (screenshot or photo). It is cropped square and saved with this account.",
+  "App bank ni tak bagi notification duit masuk (contoh MAE)": "This bank app doesn't notify money coming in (e.g. MAE)",
+  "Transfer keluar ke nama kau sendiri yang takde pasangan akan dianggap masuk ke akaun ni.": "Transfers out to your own name with no matching money-in will be assumed to land in this account.",
 }
 
 /** English category names (DB stores BM names). */

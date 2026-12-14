@@ -13,6 +13,7 @@ export interface Account {
   in_total: boolean
   note: string
   logo_url?: string | null
+  no_incoming_alerts?: boolean
 }
 
 export interface AccountBalance {
