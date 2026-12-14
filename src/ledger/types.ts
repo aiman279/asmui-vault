@@ -12,6 +12,7 @@ export interface Account {
   archived: boolean
   in_total: boolean
   note: string
+  logo_url?: string | null
 }
 
 export interface AccountBalance {
@@ -21,6 +22,7 @@ export interface AccountBalance {
   sort: number
   archived: boolean
   in_total: boolean
+  logo_url?: string | null
   balance: number
 }
 

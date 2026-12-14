@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { BankPicker, LogoTile } from '../BankPicker'
 import { Badge } from '../icons'
 import { accountMeta } from '../meta'
 import type { Account, AccountType } from '../types'
@@ -43,7 +44,11 @@ function AccountsInner() {
         <div className="list">
           {accounts.map((a) => (
             <button key={a.id} type="button" className="row" onClick={() => setEditing(a)} style={{ opacity: a.archived ? 0.5 : 1 }}>
-              <Badge name={accountMeta(a.type).icon} tone={accountMeta(a.type).tone} />
+              {a.logo_url ? (
+                <LogoTile src={a.logo_url} name={a.name} color={accountMeta(a.type).tone} size={38} />
+              ) : (
+                <Badge name={accountMeta(a.type).icon} tone={accountMeta(a.type).tone} />
+              )}
               <span className="row__main">
                 <span className="row__title" style={{ display: 'block' }}>
                   {a.name}
@@ -80,6 +85,7 @@ function AccountSheet({ account, onClose }: { account: Account | null; onClose: 
   const [archived, setArchived] = useState(account?.archived ?? false)
   const [inTotal, setInTotal] = useState(account?.in_total ?? true)
   const [note, setNote] = useState(account?.note ?? '')
+  const [logo, setLogo] = useState(account?.logo_url ?? '')
   const [busy, setBusy] = useState(false)
 
   async function submit(e: FormEvent) {
@@ -96,6 +102,7 @@ function AccountSheet({ account, onClose }: { account: Account | null; onClose: 
         archived,
         in_total: inTotal,
         note: note.trim(),
+        logo_url: logo.trim() || null,
       })
       onClose()
     } catch {
@@ -133,6 +140,10 @@ function AccountSheet({ account, onClose }: { account: Account | null; onClose: 
           Nota (pilihan)
           <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Contoh: pecahan akaun KWSP" />
         </label>
+        <div className="field">
+          Bank atau e-wallet
+          <BankPicker value={logo} onChange={setLogo} />
+        </div>
         <label className="check">
           <input type="checkbox" checked={inTotal} onChange={(e) => setInTotal(e.target.checked)} />
           Kira dalam "Jumlah baki" dan laporan bulanan

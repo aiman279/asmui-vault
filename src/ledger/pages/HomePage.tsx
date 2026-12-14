@@ -2,6 +2,7 @@ import { useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
 import { getSession } from '../../lib/sb'
 import { useEntry } from '../EntrySheet'
+import { LogoTile } from '../BankPicker'
 import { FeedRow } from '../FeedList'
 import { Icon, type IconName } from '../icons'
 import { accountMeta } from '../meta'
@@ -184,7 +185,9 @@ function HomeInner() {
             >
               <div className="acard__head">
                 <span className="acard__logo" style={{ color: c }}>
-                  {b.type === 'bank' ? (
+                  {b.logo_url ? (
+                    <LogoTile src={b.logo_url} name={b.name} color={c} size={44} />
+                  ) : b.type === 'bank' ? (
                     <span className="acard__mono">{b.name.replace(/bank/i, '').trim().slice(0, 2).toUpperCase()}</span>
                   ) : (
                     <Icon name={meta.icon} size={20} />
