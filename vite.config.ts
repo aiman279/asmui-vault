@@ -9,10 +9,10 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'pwa-192.png', 'pwa-512.png'],
       manifest: {
-        name: 'A.FLOW',
-        short_name: 'A.FLOW',
+        name: 'Sidecash',
+        short_name: 'Sidecash',
         description:
-          'Personal financial flow — Grab profit, expenses, wealth, and goals',
+          'Gaji, Bolt & Grab, belanja dan akaun — semua dalam satu tempat',
         theme_color: '#0d6e5f',
         background_color: '#0b1412',
         display: 'standalone',
@@ -40,6 +40,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        navigateFallbackDenylist: [/^\/api\//],
       },
     }),
   ],

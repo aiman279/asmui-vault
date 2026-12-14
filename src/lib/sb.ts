@@ -1,0 +1,140 @@
+// Tiny Supabase client over REST (no extra npm dependency).
+// Needs VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in Vercel / .env.local.
+
+const URL_BASE = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.replace(/\/$/, '') ?? ''
+const ANON_KEY = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) ?? ''
+const SESSION_KEY = 'aflow-sb-session'
+
+export const sbConfigured = Boolean(URL_BASE && ANON_KEY)
+
+export interface Session {
+  access_token: string
+  refresh_token: string
+  expires_at: number // unix seconds
+  user: { id: string; email?: string }
+}
+
+type Listener = (s: Session | null) => void
+const listeners = new Set<Listener>()
+
+function readSession(): Session | null {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY)
+    return raw ? (JSON.parse(raw) as Session) : null
+  } catch {
+    return null
+  }
+}
+
+let session: Session | null = readSession()
+
+function setSession(next: Session | null) {
+  session = next
+  try {
+    if (next) localStorage.setItem(SESSION_KEY, JSON.stringify(next))
+    else localStorage.removeItem(SESSION_KEY)
+  } catch {
+    /* ignore */
+  }
+  listeners.forEach((fn) => fn(next))
+}
+
+export function getSession(): Session | null {
+  return session
+}
+
+export function onSessionChange(fn: Listener): () => void {
+  listeners.add(fn)
+  return () => listeners.delete(fn)
+}
+
+interface TokenResponse {
+  access_token: string
+  refresh_token: string
+  expires_in: number
+  user: { id: string; email?: string }
+  error_description?: string
+  msg?: string
+}
+
+function toSession(r: TokenResponse): Session {
+  return {
+    access_token: r.access_token,
+    refresh_token: r.refresh_token,
+    expires_at: Math.floor(Date.now() / 1000) + (r.expires_in ?? 3600),
+    user: { id: r.user.id, email: r.user.email },
+  }
+}
+
+async function authFetch(path: string, body: unknown): Promise<TokenResponse> {
+  const res = await fetch(`${URL_BASE}/auth/v1/${path}`, {
+    method: 'POST',
+    headers: { apikey: ANON_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  const data = (await res.json().catch(() => ({}))) as TokenResponse
+  if (!res.ok) throw new Error(data.error_description || data.msg || `Ralat ${res.status}`)
+  return data
+}
+
+export async function signIn(email: string, password: string): Promise<void> {
+  setSession(toSession(await authFetch('token?grant_type=password', { email, password })))
+}
+
+export async function signUp(email: string, password: string): Promise<'signed-in' | 'confirm-email'> {
+  const data = await authFetch('signup', { email, password })
+  if (data.access_token) {
+    setSession(toSession(data))
+    return 'signed-in'
+  }
+  return 'confirm-email'
+}
+
+export function signOut(): void {
+  setSession(null)
+}
+
+let refreshing: Promise<void> | null = null
+
+async function ensureFresh(): Promise<string> {
+  if (!session) throw new Error('Belum log masuk')
+  if (session.expires_at - 60 > Date.now() / 1000) return session.access_token
+  refreshing ??= authFetch('token?grant_type=refresh_token', { refresh_token: session.refresh_token })
+    .then((r) => setSession(toSession(r)))
+    .catch((e) => {
+      setSession(null)
+      throw e
+    })
+    .finally(() => {
+      refreshing = null
+    })
+  await refreshing
+  return session!.access_token
+}
+
+/** Call PostgREST: rest('transactions?select=*&order=occurred_at.desc') */
+export async function rest<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = await ensureFresh()
+  const res = await fetch(`${URL_BASE}/rest/v1/${path}`, {
+    ...init,
+    headers: {
+      apikey: ANON_KEY,
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      Prefer: 'return=representation',
+      ...(init.headers ?? {}),
+    },
+  })
+  const text = await res.text()
+  if (res.status === 401) setSession(null)
+  if (!res.ok) {
+    let msg = text
+    try {
+      msg = (JSON.parse(text) as { message?: string }).message ?? text
+    } catch {
+      /* keep text */
+    }
+    throw new Error(msg || `Ralat ${res.status}`)
+  }
+  return (text ? JSON.parse(text) : null) as T
+}

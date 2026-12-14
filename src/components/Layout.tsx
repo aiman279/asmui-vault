@@ -2,16 +2,18 @@ import { NavLink, Outlet } from 'react-router-dom'
 import { LanguageToggle } from './LanguageToggle'
 import { ThemeToggle } from './ThemeToggle'
 import { useLanguage } from '../hooks/useLanguage'
+import { useLedger } from '../ledger/useLedger'
 
 export function Layout() {
   const { t } = useLanguage()
+  const { reviewCount } = useLedger()
 
   const links = [
-    { to: '/', label: t('nav.home'), icon: HomeIcon },
-    { to: '/grab', label: t('nav.grab'), icon: GrabIcon },
-    { to: '/expenses', label: t('nav.spend'), icon: SpendIcon },
-    { to: '/wealth', label: t('nav.wealth'), icon: WealthIcon },
-    { to: '/more', label: t('nav.more'), icon: MoreIcon },
+    { to: '/', label: 'Akaun', icon: WealthIcon, badge: 0 },
+    { to: '/tx', label: 'Transaksi', icon: SpendIcon, badge: 0 },
+    { to: '/driver', label: 'Driver', icon: GrabIcon, badge: 0 },
+    { to: '/semak', label: 'Semak', icon: InboxIcon, badge: reviewCount },
+    { to: '/more', label: t('nav.more'), icon: MoreIcon, badge: 0 },
   ]
 
   return (
@@ -22,7 +24,7 @@ export function Layout() {
           <div className="brand">
             <span className="brand__mark" aria-hidden="true" />
             <div>
-              <p className="brand__name">A.FLOW</p>
+              <p className="brand__name">Sidecash</p>
               <p className="brand__tag">{t('brand.tag')}</p>
             </div>
           </div>
@@ -38,7 +40,7 @@ export function Layout() {
       </main>
 
       <nav className="bottom-nav" aria-label="Main">
-        {links.map(({ to, label, icon: Icon }) => (
+        {links.map(({ to, label, icon: Icon, badge }) => (
           <NavLink
             key={to}
             to={to}
@@ -49,24 +51,11 @@ export function Layout() {
           >
             <Icon />
             <span>{label}</span>
+            {badge > 0 ? <span className="bottom-nav__badge">{badge}</span> : null}
           </NavLink>
         ))}
       </nav>
     </div>
-  )
-}
-
-function HomeIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path
-        d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1v-9.5Z"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinejoin="round"
-      />
-    </svg>
   )
 }
 
@@ -129,6 +118,20 @@ function MoreIcon() {
       <circle cx="6" cy="12" r="1.6" fill="currentColor" />
       <circle cx="12" cy="12" r="1.6" fill="currentColor" />
       <circle cx="18" cy="12" r="1.6" fill="currentColor" />
+    </svg>
+  )
+}
+
+function InboxIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        d="M4 13h4l1.5 2.5h5L16 13h4M5 5h14l1 8v6H4v-6l1-8Z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+      />
     </svg>
   )
 }

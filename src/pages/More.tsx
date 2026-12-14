@@ -23,6 +23,27 @@ export function MorePage() {
       </section>
 
       <section className="panel menu-list">
+        <Link to="/semak" className="menu-item">
+          <div>
+            <p className="menu-item__title">Peraturan auto & Shortcut</p>
+            <p className="menu-item__desc">Log notification, peraturan kategori, cara setup</p>
+          </div>
+          <span aria-hidden="true">→</span>
+        </Link>
+        <Link to="/lama" className="menu-item">
+          <div>
+            <p className="menu-item__title">Dashboard lama (offline)</p>
+            <p className="menu-item__desc">Health score, Grab tracker lama — data dalam phone sahaja</p>
+          </div>
+          <span aria-hidden="true">→</span>
+        </Link>
+        <Link to="/grab" className="menu-item">
+          <div>
+            <p className="menu-item__title">{t('nav.grab')} (lama)</p>
+            <p className="menu-item__desc">Rekod Grab manual versi lama</p>
+          </div>
+          <span aria-hidden="true">→</span>
+        </Link>
         <Link to="/income" className="menu-item">
           <div>
             <p className="menu-item__title">{t('more.income')}</p>

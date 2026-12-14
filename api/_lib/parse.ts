@@ -1,0 +1,157 @@
+// Pure parsing + rule logic for bank notifications. No I/O here, so it is easy to test.
+
+export type Direction = 'income' | 'expense'
+
+export interface ParsedAlert {
+  amount: number | null
+  direction: Direction | null
+  counterparty: string | null
+  text: string
+}
+
+export interface Rule {
+  id: string
+  priority: number
+  name: string
+  app: string | null
+  direction: Direction | null
+  pattern: string | null
+  action: 'categorize' | 'skip'
+  category_id: string | null
+  subcategory_id: string | null
+  enabled: boolean
+}
+
+export interface AccountLite {
+  id: string
+  name: string
+  notify_apps: string[]
+  archived?: boolean
+}
+
+const AMOUNT_RE =
+  /(?:RM|MYR)\s?(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)/i
+
+// Order matters: income words are checked first, because "You've received a payment of RM30"
+// contains both "received" and "payment".
+const INCOME_RE =
+  /\b(received|receive|you got|credited|dikreditkan|terima|diterima|masuk ke akaun|incoming|deposit(?:ed)?|refund(?:ed)?|cash ?back|sent you|transferred you|duitnow received|money in|(?:in)?to your e-?wallet)\b/i
+const EXPENSE_RE =
+  /\b(paid|pay(?:ment)?|spent|spend|debited|didebitkan|deducted|purchase[ds]?|bayar(?:an)?|dibayar|belanja|sent|transfer(?:red)? to|you have transferred|withdraw(?:al|n)?|pengeluaran|charged|sale debit|reload(?:ed)?|top ?up)\b/i
+
+export function normalizeAmount(raw: unknown): number | null {
+  if (typeof raw === 'number') return Number.isFinite(raw) && raw > 0 ? round2(raw) : null
+  if (typeof raw !== 'string') return null
+  const cleaned = raw.replace(/[^\d.,]/g, '').replace(/,(?=\d{3}\b)/g, '').replace(',', '.')
+  const n = Number(cleaned)
+  return Number.isFinite(n) && n > 0 ? round2(n) : null
+}
+
+export function round2(n: number): number {
+  return Math.round(n * 100) / 100
+}
+
+function cleanName(s: string): string {
+  return s
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s:*-]+|[\s:*.,-]+$/g, '')
+    .trim()
+    .slice(0, 80)
+}
+
+export function parseAlert(title: string, body: string): ParsedAlert {
+  const text = `${title ?? ''} ${body ?? ''}`.replace(/\s+/g, ' ').trim()
+  const m = text.match(AMOUNT_RE)
+  const amount = m ? normalizeAmount(m[1]) : null
+
+  let direction: Direction | null = null
+  if (INCOME_RE.test(text)) direction = 'income'
+  else if (EXPENSE_RE.test(text)) direction = 'expense'
+
+  // Counterparty: "from X" for money in; "at X" / "to X" for money out.
+  const stop = String.raw`(?=\s+(?:on|at|via|pada|for|ref|reference|with|using|melalui|is|was|has|successful|berjaya)\b|[,;!\n]|\.(?=\s|$)|\s+RM|$)`
+  const re = (words: string) => new RegExp(String.raw`\b(?:${words})\s+(.+?)${stop}`, 'i')
+  const order =
+    direction === 'expense'
+      ? [re('at|di'), re('to|kepada|ke'), re('from|daripada|dari')]
+      : [re('from|daripada|dari'), re('to|kepada|ke'), re('at|di')]
+  let counterparty: string | null = null
+  for (const r of order) {
+    const hit = text.match(r)
+    if (!hit) continue
+    const name = cleanName(hit[1])
+    if (name && !/^(your|akaun anda|you|anda)\b/i.test(name)) {
+      counterparty = name
+      break
+    }
+  }
+
+  return { amount, direction, counterparty, text }
+}
+
+/** Find the account whose notify_apps matches the notification's app name. */
+export function matchAccount(app: string, accounts: AccountLite[]): AccountLite | null {
+  const a = app.trim().toLowerCase()
+  if (!a) return null
+  let best: AccountLite | null = null
+  let bestLen = 0
+  for (const acc of accounts) {
+    if (acc.archived) continue
+    for (const n of acc.notify_apps ?? []) {
+      const k = n.trim().toLowerCase()
+      if (!k) continue
+      if (a === k || a.includes(k) || k.includes(a)) {
+        if (k.length > bestLen) {
+          best = acc
+          bestLen = k.length
+        }
+      }
+    }
+  }
+  return best
+}
+
+function ruleMatches(rule: Rule, app: string, direction: Direction | null, text: string): boolean {
+  if (!rule.enabled) return false
+  if (rule.app && !app.toLowerCase().includes(rule.app.toLowerCase())) return false
+  if (rule.direction && rule.direction !== direction) return false
+  if (rule.pattern) {
+    try {
+      if (!new RegExp(rule.pattern, 'i').test(text)) return false
+    } catch {
+      return false
+    }
+  }
+  return true
+}
+
+export function findSkipRule(rules: Rule[], app: string, text: string): Rule | null {
+  return (
+    [...rules]
+      .sort((a, b) => a.priority - b.priority)
+      .find((r) => r.action === 'skip' && ruleMatches(r, app, null, text)) ?? null
+  )
+}
+
+export function findCategoryRule(
+  rules: Rule[],
+  app: string,
+  direction: Direction,
+  text: string,
+): Rule | null {
+  return (
+    [...rules]
+      .sort((a, b) => a.priority - b.priority)
+      .find((r) => r.action === 'categorize' && r.category_id && ruleMatches(r, app, direction, text)) ??
+    null
+  )
+}
+
+/** True when the text mentions one of the owner's own names (used to spot own-account transfers). */
+export function mentionsOwner(text: string, ownerNames: string[]): boolean {
+  const t = text.toUpperCase().replace(/['’`]/g, '')
+  return ownerNames.some((n) => {
+    const k = n.trim().toUpperCase().replace(/['’`]/g, '')
+    return k.length >= 4 && t.includes(k)
+  })
+}

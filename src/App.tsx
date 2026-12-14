@@ -3,6 +3,11 @@ import { Layout } from './components/Layout'
 import { FinanceProvider } from './hooks/useFinance'
 import { LanguageProvider } from './hooks/useLanguage'
 import { ThemeProvider } from './hooks/useTheme'
+import { LedgerProvider } from './ledger/useLedger'
+import { AccountsPage } from './ledger/pages/AccountsPage'
+import { DriverPage } from './ledger/pages/DriverPage'
+import { ReviewPage } from './ledger/pages/ReviewPage'
+import { TransactionsPage } from './ledger/pages/TransactionsPage'
 import { CommitmentsPage } from './pages/Commitments'
 import { Dashboard } from './pages/Dashboard'
 import { ExpensesPage } from './pages/Expenses'
@@ -18,10 +23,15 @@ export default function App() {
     <ThemeProvider>
       <LanguageProvider>
         <FinanceProvider>
+          <LedgerProvider>
           <BrowserRouter>
             <Routes>
               <Route element={<Layout />}>
-                <Route index element={<Dashboard />} />
+                <Route index element={<AccountsPage />} />
+                <Route path="tx" element={<TransactionsPage />} />
+                <Route path="driver" element={<DriverPage />} />
+                <Route path="semak" element={<ReviewPage />} />
+                <Route path="lama" element={<Dashboard />} />
                 <Route path="grab" element={<GrabPage />} />
                 <Route path="income" element={<IncomePage />} />
                 <Route path="expenses" element={<ExpensesPage />} />
@@ -34,6 +44,7 @@ export default function App() {
               </Route>
             </Routes>
           </BrowserRouter>
+          </LedgerProvider>
         </FinanceProvider>
       </LanguageProvider>
     </ThemeProvider>

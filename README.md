@@ -1,4 +1,4 @@
-# Asmu'i Vault
+# Sidecash
 
 A minimalist personal money management app for daily use. Track income and expenses quickly, see monthly summaries, manage fixed commitments, and stay on track with savings goals — plus a dedicated Grab tracker.
 
@@ -39,7 +39,7 @@ This project is a **PWA**. After you open it once, you can install it like an ap
 ### iPhone
 1. Open the site in **Safari**
 2. Tap **Share** → **Add to Home Screen**
-3. Open **Asmu'i Vault** from your home screen (full-screen, no browser bar)
+3. Open **Sidecash** from your home screen (full-screen, no browser bar)
 
 ### Android
 1. Open the site in **Chrome**

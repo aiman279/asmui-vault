@@ -1,0 +1,207 @@
+// POST /api/ingest — receives bank notifications / Apple Pay events from an iOS Shortcut.
+//
+// Body (notification):  { "app": "TNG eWallet", "title": "...", "body": "...", "time": "optional ISO" }
+// Body (Apple Pay):     { "source": "wallet", "amount": "RM13.50", "merchant": "Petron", "card": "Maybank Mastercard" }
+// Header: Authorization: Bearer <INGEST_TOKEN>
+//
+// Env: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, INGEST_TOKEN, INGEST_USER_ID, OWNER_NAMES (comma separated)
+
+import {
+  findCategoryRule,
+  findSkipRule,
+  matchAccount,
+  mentionsOwner,
+  normalizeAmount,
+  parseAlert,
+  type AccountLite,
+  type Direction,
+  type Rule,
+} from './_lib/parse.js'
+
+const SUPABASE_URL = (process.env.SUPABASE_URL ?? '').replace(/\/$/, '')
+const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY ?? ''
+const INGEST_TOKEN = process.env.INGEST_TOKEN ?? ''
+const USER_ID = process.env.INGEST_USER_ID ?? ''
+const OWNER_NAMES = (process.env.OWNER_NAMES ?? '').split(',').map((s) => s.trim()).filter(Boolean)
+
+const MATCH_WINDOW_MIN = 20
+const DUPLICATE_WINDOW_MIN = 3
+
+type Status = 'saved' | 'transfer' | 'review' | 'skipped' | 'duplicate' | 'error'
+
+async function db<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+    ...init,
+    headers: {
+      apikey: SERVICE_KEY,
+      // New-style keys (sb_secret_…) go only in the apikey header; legacy JWT keys also need Authorization.
+      ...(SERVICE_KEY.startsWith('sb_') ? {} : { Authorization: `Bearer ${SERVICE_KEY}` }),
+      'Content-Type': 'application/json',
+      Prefer: 'return=representation',
+      ...(init.headers ?? {}),
+    },
+  })
+  const text = await res.text()
+  if (!res.ok) throw new Error(`Supabase ${res.status}: ${text.slice(0, 300)}`)
+  return (text ? JSON.parse(text) : null) as T
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+function safeEqual(a: string, b: string): boolean {
+  if (!a || a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  return diff === 0
+}
+
+function minutesAgo(iso: string, min: number): string {
+  return new Date(new Date(iso).getTime() - min * 60_000).toISOString()
+}
+
+export function GET(): Response {
+  return json({ ok: true, service: 'Sidecash ingest', configured: Boolean(SUPABASE_URL && SERVICE_KEY && USER_ID && INGEST_TOKEN) })
+}
+
+export async function POST(request: Request): Promise<Response> {
+  const token = (request.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
+  if (!INGEST_TOKEN || !safeEqual(token, INGEST_TOKEN)) return json({ error: 'unauthorized' }, 401)
+  if (!SUPABASE_URL || !SERVICE_KEY || !USER_ID) return json({ error: 'server not configured' }, 500)
+
+  let payload: Record<string, unknown>
+  try {
+    payload = (await request.json()) as Record<string, unknown>
+  } catch {
+    return json({ error: 'invalid JSON' }, 400)
+  }
+
+  const isWallet = payload.source === 'wallet'
+  const app = String(isWallet ? (payload.card ?? 'Apple Pay') : (payload.app ?? '')).slice(0, 80)
+  const title = String(isWallet ? 'Apple Pay' : (payload.title ?? '')).slice(0, 300)
+  const body = String(isWallet ? `Paid ${payload.amount ?? ''} at ${payload.merchant ?? ''}` : (payload.body ?? '')).slice(0, 1000)
+  const occurredAt = (() => {
+    const t = typeof payload.time === 'string' ? new Date(payload.time) : null
+    return t && !Number.isNaN(t.getTime()) ? t.toISOString() : new Date().toISOString()
+  })()
+
+  const log = async (status: Status, reason: string, extra: Record<string, unknown> = {}) => {
+    await db('ingest_log', {
+      method: 'POST',
+      body: JSON.stringify({ user_id: USER_ID, app, title, body, status, reason, ...extra }),
+      headers: { Prefer: 'return=minimal' },
+    })
+    return json({ status, message: reason })
+  }
+
+  try {
+    const [accounts, rules] = await Promise.all([
+      db<AccountLite[]>(`accounts?user_id=eq.${USER_ID}&select=id,name,notify_apps,archived`),
+      db<Rule[]>(`rules?user_id=eq.${USER_ID}&enabled=eq.true&select=*`),
+    ])
+
+    const parsed = isWallet
+      ? {
+          amount: normalizeAmount(payload.amount),
+          direction: 'expense' as Direction,
+          counterparty: String(payload.merchant ?? '').trim() || null,
+          text: `${title} ${body}`,
+        }
+      : parseAlert(title, body)
+
+    const skip = findSkipRule(rules, app, parsed.text)
+    if (skip) return await log('skipped', `Peraturan: ${skip.name || 'skip'}`, { parsed })
+
+    if (!parsed.amount) return await log('skipped', 'Bukan transaksi (tiada amaun RM)', { parsed })
+
+    const account = matchAccount(app, accounts)
+    if (!account) return await log('review', `Akaun tak dikenali untuk app "${app}"`, { parsed })
+    if (!parsed.direction) return await log('review', 'Tak pasti duit masuk atau keluar', { parsed })
+
+    const rule = findCategoryRule(rules, app, parsed.direction, parsed.text)
+    const categoryId = rule?.category_id ?? 'other'
+    const subcategoryId = rule?.subcategory_id ?? null
+
+    // 1) Duplicate guard (some apps fire the same notification twice).
+    const dupes = await db<{ id: string }[]>(
+      `transactions?user_id=eq.${USER_ID}&account_id=eq.${account.id}&type=eq.${parsed.direction}` +
+        `&amount=eq.${parsed.amount}&source=eq.auto&raw=eq.${encodeURIComponent(parsed.text)}` +
+        `&occurred_at=gte.${encodeURIComponent(minutesAgo(occurredAt, DUPLICATE_WINDOW_MIN))}&select=id`,
+    )
+    if (dupes.length) return await log('duplicate', 'Notification sama diterima dua kali', { parsed, transaction_id: dupes[0].id })
+
+    // 2) Own-account transfer: the other side arrived recently from a different account,
+    //    and one side names the owner as sender/recipient (e.g. "from MUHAMAD AIMAN").
+    // Merchant rules (e.g. MYTEKSI = Grab) mean real income/spending, never a transfer.
+    if (OWNER_NAMES.length && !(rule && !rule.app)) {
+      const opposite: Direction = parsed.direction === 'income' ? 'expense' : 'income'
+      const candidates = await db<{ id: string; account_id: string; counterparty: string | null }[]>(
+        `transactions?user_id=eq.${USER_ID}&type=eq.${opposite}&amount=eq.${parsed.amount}` +
+          `&source=eq.auto&account_id=neq.${account.id}` +
+          `&occurred_at=gte.${encodeURIComponent(minutesAgo(occurredAt, MATCH_WINDOW_MIN))}` +
+          `&order=occurred_at.desc&limit=5&select=id,account_id,counterparty`,
+      )
+      const selfHere = mentionsOwner(parsed.counterparty ?? '', OWNER_NAMES)
+      const other = candidates.find((c) => selfHere || mentionsOwner(c.counterparty ?? '', OWNER_NAMES))
+      if (other) {
+        const from = parsed.direction === 'income' ? other.account_id : account.id
+        const to = parsed.direction === 'income' ? account.id : other.account_id
+        const [transfer] = await db<{ id: string }[]>('transfers', {
+          method: 'POST',
+          body: JSON.stringify({
+            user_id: USER_ID,
+            from_account_id: from,
+            to_account_id: to,
+            amount: parsed.amount,
+            occurred_at: occurredAt,
+            note: 'Auto: transfer antara akaun sendiri',
+            source: 'auto',
+          }),
+        })
+        await db(`ingest_log?transaction_id=eq.${other.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ status: 'transfer', transfer_id: transfer.id, reason: 'Dipadankan sebagai transfer' }),
+          headers: { Prefer: 'return=minimal' },
+        })
+        await db(`transactions?id=eq.${other.id}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } })
+        return await log('transfer', `Transfer RM${parsed.amount.toFixed(2)} dipadankan`, { parsed, transfer_id: transfer.id })
+      }
+    }
+
+    // 3) Normal entry.
+    const note = parsed.counterparty ?? (isWallet ? String(payload.merchant ?? 'Apple Pay') : title || app)
+    const [tx] = await db<{ id: string }[]>('transactions', {
+      method: 'POST',
+      body: JSON.stringify({
+        user_id: USER_ID,
+        type: parsed.direction,
+        amount: parsed.amount,
+        account_id: account.id,
+        category_id: categoryId,
+        subcategory_id: subcategoryId,
+        note,
+        counterparty: parsed.counterparty,
+        occurred_at: occurredAt,
+        source: 'auto',
+        raw: parsed.text,
+      }),
+    })
+    const label = parsed.direction === 'income' ? 'Masuk' : 'Keluar'
+    return await log('saved', `${label} RM${parsed.amount.toFixed(2)} · ${account.name} · ${categoryId}`, {
+      parsed,
+      transaction_id: tx.id,
+    })
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    try {
+      await log('error', message)
+    } catch {
+      /* ignore logging failure */
+    }
+    return json({ status: 'error', message }, 500)
+  }
+}
