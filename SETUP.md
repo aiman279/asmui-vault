@@ -1,7 +1,7 @@
 # Sidecash v2 — Setup (Supabase + automation Shortcut)
 
 Versi ni tambah **akaun, transfer, kategori custom, auto-log dari notification bank** dan import data Belanje (Disember 2026).
-Data disimpan dalam Supabase kau sendiri. Page lama (health score, Grab tracker lama, wealth) masih ada di **Lagi → Dashboard lama**.
+Data disimpan dalam Supabase kau sendiri. UI gelap minimal ala Belanje: Home · Transaksi · + · Driver · Lagi.
 
 ## Apa yang baru
 

@@ -13,8 +13,8 @@ export default defineConfig({
         short_name: 'Sidecash',
         description:
           'Gaji, Bolt & Grab, belanja dan akaun — semua dalam satu tempat',
-        theme_color: '#0d6e5f',
-        background_color: '#0b1412',
+        theme_color: '#000000',
+        background_color: '#000000',
         display: 'standalone',
         orientation: 'portrait',
         start_url: '/',
