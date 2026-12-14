@@ -53,7 +53,17 @@ export function FeedRow({ item }: { item: FeedItem }) {
   )
 }
 
-/** Feed grouped by day, each day with its net total. */
+const DAYS = ['AHAD', 'ISNIN', 'SELASA', 'RABU', 'KHAMIS', 'JUMAAT', 'SABTU']
+const MONTHS = ['JAN', 'FEB', 'MAC', 'APR', 'MEI', 'JUN', 'JUL', 'OGO', 'SEP', 'OKT', 'NOV', 'DIS']
+
+function dayHead(date: string): string {
+  const d = new Date(`${date}T00:00:00Z`)
+  const label = dayLabel(date)
+  const full = `${DAYS[d.getUTCDay()]}, ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`
+  return label === 'Hari ini' || label === 'Semalam' ? `${label.toUpperCase()} · ${full}` : full
+}
+
+/** Feed grouped by day: a header with the day's net, then one card per day. */
 export function FeedList({ items, emptyText = 'Tiada rekod.' }: { items: FeedItem[]; emptyText?: string }) {
   const groups = useMemo(() => {
     const map = new Map<string, FeedItem[]>()
@@ -67,27 +77,29 @@ export function FeedList({ items, emptyText = 'Tiada rekod.' }: { items: FeedIte
   if (!items.length) return <div className="card empty">{emptyText}</div>
 
   return (
-    <div className="card card--flush">
+    <div className="stack" style={{ gap: 10 }}>
       {groups.map(([date, rows]) => {
         const net = rows.reduce((s, r) => {
           if (r.kind !== 'tx' || r.tx.exclude_from_reports) return s
           return s + (r.tx.type === 'income' ? r.tx.amount : -r.tx.amount)
         }, 0)
         return (
-          <div key={date}>
+          <section key={date}>
             <div className="day-head">
-              <span>{dayLabel(date)}</span>
-              <span className={net > 0 ? 'in' : ''}>
+              <span>{dayHead(date)}</span>
+              <span className={net > 0 ? 'in' : net < 0 ? 'neg' : 'faint'}>
                 {net > 0 ? '+' : net < 0 ? '−' : ''}
-                {money(Math.abs(net))}
+                {money(Math.abs(Math.round(net * 100) / 100))}
               </span>
             </div>
-            <div className="list">
-              {rows.map((r) => (
-                <FeedRow key={r.kind === 'tx' ? r.tx.id : r.transfer.id} item={r} />
-              ))}
+            <div className="card card--flush">
+              <div className="list">
+                {rows.map((r) => (
+                  <FeedRow key={r.kind === 'tx' ? r.tx.id : r.transfer.id} item={r} />
+                ))}
+              </div>
             </div>
-          </div>
+          </section>
         )
       })}
     </div>

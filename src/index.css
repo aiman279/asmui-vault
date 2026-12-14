@@ -246,10 +246,12 @@ a.row:active {
 .day-head {
   display: flex;
   justify-content: space-between;
-  padding: 14px 16px 4px;
-  font-size: 0.8rem;
+  padding: 6px 6px 8px;
+  font-size: 0.78rem;
   font-weight: 600;
+  letter-spacing: 0.05em;
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .empty {
@@ -923,14 +925,17 @@ a.row:active {
   flex: none;
   width: 88%;
   scroll-snap-align: center;
-  border-radius: 26px;
-  border: 1px solid transparent;
+  border-radius: 24px;
   padding: 20px;
-  min-height: 210px;
+  min-height: 212px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   gap: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 18px 40px rgba(0, 0, 0, 0.55);
 }
 
 .acard__head {
@@ -942,12 +947,28 @@ a.row:active {
 .acard__logo {
   width: 44px;
   height: 44px;
+  flex: none;
   border-radius: 12px;
   display: grid;
   place-items: center;
-  color: #fff;
-  font-weight: 800;
-  font-size: 1.2rem;
+  background: linear-gradient(160deg, #2c2c30, #1a1a1d);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.acard__mono {
+  font-size: 0.92rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.acard__action {
+  border: 0;
+  border-radius: 999px;
+  padding: 7px 12px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 0.8rem;
+  font-weight: 600;
 }
 
 .acard__name {
@@ -963,8 +984,8 @@ a.row:active {
 }
 
 .acard__bal {
-  font-size: 2.6rem;
-  font-weight: 700;
+  font-size: 2.5rem;
+  font-weight: 600;
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
   display: flex;
@@ -1056,4 +1077,132 @@ a.row:active {
   background: var(--card);
   font-size: 0.8rem;
   font-weight: 600;
+}
+
+/* ───────── transactions (Belanje-style) ───────── */
+.pill-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.pill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 50px;
+  padding: 0 16px;
+  border-radius: 16px;
+  background: var(--card);
+  color: var(--text);
+}
+
+.pill-nav {
+  width: 50px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--card);
+  font-size: 1.2rem;
+}
+
+.pill--select {
+  position: relative;
+  min-width: 0;
+}
+
+.pill--select select {
+  flex: 1;
+  min-width: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  background: transparent;
+  font-weight: 600;
+  font-size: 0.92rem;
+  outline: none;
+}
+
+.donut {
+  display: grid;
+  grid-template-columns: 46% 1fr;
+  gap: 14px;
+  align-items: center;
+}
+
+.donut__svg {
+  width: 100%;
+  height: auto;
+}
+
+.donut__cap {
+  fill: var(--muted);
+  font-size: 12px;
+}
+
+.donut__val {
+  fill: var(--text);
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.donut__legend {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.legend {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.92rem;
+}
+
+.legend--btn {
+  border: 0;
+  background: none;
+  padding: 0;
+  text-align: left;
+}
+
+.legend__dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  flex: none;
+}
+
+.legend__label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.legend__pct {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.io {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  text-align: center;
+}
+
+.io span {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.io strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.98rem;
+  font-variant-numeric: tabular-nums;
 }

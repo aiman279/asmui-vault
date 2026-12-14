@@ -10,6 +10,7 @@ const TYPE_LABEL: Record<AccountType, string> = {
   ewallet: 'E-wallet',
   cash: 'Tunai',
   credit: 'Kad kredit',
+  investment: 'Simpanan',
 }
 
 export function AccountsPage() {
@@ -24,7 +25,7 @@ function AccountsInner() {
   const { accounts, balances } = useLedger()
   const [editing, setEditing] = useState<Account | 'new' | null>(null)
   const bal = (id: string) => balances.find((b) => b.id === id)?.balance ?? 0
-  const total = balances.filter((b) => !b.archived).reduce((s, b) => s + b.balance, 0)
+  const total = balances.filter((b) => !b.archived && b.in_total !== false).reduce((s, b) => s + b.balance, 0)
 
   return (
     <div className="stack">
@@ -50,6 +51,7 @@ function AccountsInner() {
                 </span>
                 <span className="row__meta" style={{ display: 'block' }}>
                   {TYPE_LABEL[a.type]}
+                  {a.in_total !== false ? '' : ' · tak dikira dalam jumlah'}
                   {a.notify_apps.length ? ` · auto: ${a.notify_apps.join(', ')}` : ''}
                 </span>
               </span>
@@ -60,7 +62,7 @@ function AccountsInner() {
       </div>
       <div className="card">
         <div className="kv kv--total">
-          <span>Jumlah</span>
+          <span>Jumlah baki</span>
           <span>{money(total)}</span>
         </div>
       </div>
@@ -76,6 +78,8 @@ function AccountSheet({ account, onClose }: { account: Account | null; onClose: 
   const [opening, setOpening] = useState(String(account?.opening_balance ?? 0))
   const [apps, setApps] = useState((account?.notify_apps ?? []).join(', '))
   const [archived, setArchived] = useState(account?.archived ?? false)
+  const [inTotal, setInTotal] = useState(account?.in_total ?? true)
+  const [note, setNote] = useState(account?.note ?? '')
   const [busy, setBusy] = useState(false)
 
   async function submit(e: FormEvent) {
@@ -90,6 +94,8 @@ function AccountSheet({ account, onClose }: { account: Account | null; onClose: 
         notify_apps: apps.split(',').map((s) => s.trim()).filter(Boolean),
         sort: account?.sort ?? accounts.length + 1,
         archived,
+        in_total: inTotal,
+        note: note.trim(),
       })
       onClose()
     } catch {
@@ -123,6 +129,14 @@ function AccountSheet({ account, onClose }: { account: Account | null; onClose: 
           <input value={apps} onChange={(e) => setApps(e.target.value)} placeholder="TNG eWallet" />
         </label>
         <p className="faint small">Notification dari app ni direkod terus ke akaun ni. Mesti sama dengan nilai "app" dalam Shortcut.</p>
+        <label className="field">
+          Nota (pilihan)
+          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Contoh: pecahan akaun KWSP" />
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={inTotal} onChange={(e) => setInTotal(e.target.checked)} />
+          Kira dalam "Jumlah baki" dan laporan bulanan
+        </label>
         {account ? (
           <label className="check">
             <input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} />

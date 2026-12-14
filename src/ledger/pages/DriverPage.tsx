@@ -12,8 +12,8 @@ export function DriverPage() {
 }
 
 function DriverInner() {
-  const { transactions } = useLedger()
-  const { days, totals, activeDays, perDay } = driverSummary(transactions)
+  const { reportTransactions } = useLedger()
+  const { days, totals, activeDays, perDay } = driverSummary(reportTransactions)
   const income = totals.bolt + totals.grab
   const best = Math.max(1, ...days.map((d) => d.net))
 

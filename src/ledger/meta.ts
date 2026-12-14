@@ -50,6 +50,7 @@ const ACCOUNTS: Record<string, Meta> = {
   ewallet: { icon: 'phone', tone: '#64d2ff' },
   cash: { icon: 'cash', tone: GREEN },
   credit: { icon: 'card', tone: '#ff9f0a' },
+  investment: { icon: 'trend', tone: GREEN },
 }
 
 export function accountMeta(type: string): Meta {

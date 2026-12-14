@@ -23,10 +23,12 @@ function accountColor(b: AccountBalance): string {
   if (n.includes('bsn')) return '#2a9d8f'
   if (n.includes('rhb')) return '#1d4ed8'
   if (n.includes('public')) return '#c1121f'
+  if (n.includes('kwsp') || n.includes('epf')) return '#0f9d58'
+  if (n.includes('asb')) return '#e0a100'
   return accountMeta(b.type).tone
 }
 
-const TYPE_LABEL: Record<string, string> = { bank: 'Bank', ewallet: 'E-wallet', cash: 'Tunai', credit: 'Kad kredit' }
+const TYPE_LABEL: Record<string, string> = { bank: 'Bank', ewallet: 'E-wallet', cash: 'Tunai', credit: 'Kad kredit', investment: 'Simpanan' }
 
 export function HomePage() {
   return (
@@ -50,7 +52,7 @@ function HomeInner() {
   const scroller = useRef<HTMLDivElement>(null)
 
   const visible = balances.filter((b) => !b.archived)
-  const total = visible.reduce((s, b) => s + b.balance, 0)
+  const total = visible.filter((b) => b.in_total !== false).reduce((s, b) => s + b.balance, 0)
   const current = visible[Math.min(index, visible.length - 1)]
   const name = (getSession()?.user.email ?? '').split('@')[0]
 
@@ -159,16 +161,34 @@ function HomeInner() {
             <div
               key={b.id}
               className="acard"
-              style={{ background: `linear-gradient(140deg, #161618 0%, #161618 45%, ${c}aa 130%)`, borderColor: `${c}40` }}
+              style={{
+                background: `radial-gradient(120% 85% at 100% 100%, ${c}55 0%, ${c}14 38%, transparent 62%), linear-gradient(165deg, #202023 0%, #141416 55%, #0e0e10 100%)`,
+              }}
             >
               <div className="acard__head">
-                <span className="acard__logo" style={{ background: c }}>
-                  {b.type === 'bank' ? b.name.slice(0, 1).toUpperCase() : <Icon name={meta.icon} size={20} />}
+                <span className="acard__logo" style={{ color: c }}>
+                  {b.type === 'bank' ? (
+                    <span className="acard__mono">{b.name.replace(/bank/i, '').trim().slice(0, 2).toUpperCase()}</span>
+                  ) : (
+                    <Icon name={meta.icon} size={20} />
+                  )}
                 </span>
-                <span>
+                <span style={{ flex: 1 }}>
                   <span className="acard__name">{b.name}</span>
-                  <span className="acard__type">{TYPE_LABEL[b.type] ?? b.type}</span>
+                  <span className="acard__type">
+                    {TYPE_LABEL[b.type] ?? b.type}
+                    {b.in_total !== false ? '' : ' · tak dikira dalam jumlah'}
+                  </span>
                 </span>
+                {b.type === 'investment' ? (
+                  <button
+                    type="button"
+                    className="acard__action"
+                    onClick={() => open({ mode: 'new', kind: 'income', accountId: b.id, category: 'caruman_kwsp', note: 'Caruman KWSP' })}
+                  >
+                    + Caruman
+                  </button>
+                ) : null}
               </div>
               <div className={`acard__bal${b.balance < 0 ? ' neg' : ''}`}>
                 <small>{b.balance < 0 ? '−RM' : 'RM'}</small>

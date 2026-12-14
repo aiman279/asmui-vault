@@ -39,6 +39,8 @@ interface LedgerValue {
   categories: Category[]
   rules: Rule[]
   transactions: Transaction[]
+  /** Transactions that count in reports: not excluded, and not in accounts kept out of the total (e.g. KWSP). */
+  reportTransactions: Transaction[]
   transfers: Transfer[]
   feed: FeedItem[]
   reviewCount: number
@@ -126,6 +128,11 @@ export function LedgerProvider({ children }: { children: ReactNode }) {
     ]
     return items.sort((a, b) => b.at.localeCompare(a.at))
   }, [transactions, transfers])
+
+  const reportTransactions = useMemo(() => {
+    const off = new Set(accounts.filter((a) => a.in_total === false).map((a) => a.id))
+    return transactions.filter((t) => !t.exclude_from_reports && !(t.account_id && off.has(t.account_id)))
+  }, [transactions, accounts])
 
   const accountName = useCallback(
     (id: string | null) => accounts.find((a) => a.id === id)?.name ?? '—',
@@ -251,6 +258,7 @@ export function LedgerProvider({ children }: { children: ReactNode }) {
     categories,
     rules,
     transactions,
+    reportTransactions,
     transfers,
     feed,
     reviewCount,

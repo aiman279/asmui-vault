@@ -1,4 +1,4 @@
-export type AccountType = 'bank' | 'ewallet' | 'cash' | 'credit'
+export type AccountType = 'bank' | 'ewallet' | 'cash' | 'credit' | 'investment'
 export type TxType = 'income' | 'expense'
 export type TxSource = 'manual' | 'auto' | 'import' | 'ai'
 
@@ -10,6 +10,8 @@ export interface Account {
   notify_apps: string[]
   sort: number
   archived: boolean
+  in_total: boolean
+  note: string
 }
 
 export interface AccountBalance {
@@ -18,6 +20,7 @@ export interface AccountBalance {
   type: AccountType
   sort: number
   archived: boolean
+  in_total: boolean
   balance: number
 }
 

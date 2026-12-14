@@ -7,7 +7,7 @@ import { Sheet } from './ui'
 import { useLedger } from './useLedger'
 
 export type EntryTarget =
-  | { mode: 'new'; kind?: TxType | 'transfer' }
+  | { mode: 'new'; kind?: TxType | 'transfer'; accountId?: string; category?: string; note?: string }
   | { mode: 'edit-tx'; tx: Transaction }
   | { mode: 'edit-transfer'; transfer: Transfer }
 
@@ -73,11 +73,11 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
     return {
       kind,
       amount: '',
-      account: active[0]?.id ?? '',
+      account: target.accountId ?? active[0]?.id ?? '',
       to: active[1]?.id ?? '',
-      category: kind === 'income' ? 'bolt' : 'food',
+      category: target.category ?? (kind === 'income' ? 'bolt' : 'food'),
       sub: '',
-      note: '',
+      note: target.note ?? '',
       exclude: false,
       ...nowParts(),
     }
