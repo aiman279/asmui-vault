@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { t } from './i18n'
 
 // Logo files are supplied by the user in public/logos/<slug>.png (see public/logos/README.txt).
 export const BANKS: { slug: string; name: string; color: string }[] = [
@@ -78,7 +79,7 @@ export function BankPicker({ value, onChange }: { value: string; onChange: (v: s
     <div>
       <div className="logo-row">
         <button type="button" className={`logo-opt logo-opt--auto${!value ? ' on' : ''}`} onClick={() => onChange('')}>
-          Automatik
+          {t('Automatik')}
         </button>
         {BANKS.map((b) => {
           const path = logoPath(b.slug)
@@ -97,7 +98,7 @@ export function BankPicker({ value, onChange }: { value: string; onChange: (v: s
         })}
       </div>
       <p className="faint small" style={{ marginTop: 8 }}>
-        Pilih logo untuk kad ni. Fail logo diambil dari folder <code>public/logos</code>.
+        {t('Pilih logo untuk kad ni. Fail logo diambil dari folder')} <code>public/logos</code>.
       </p>
     </div>
   )

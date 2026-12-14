@@ -5,13 +5,14 @@ import { accountMeta } from '../meta'
 import type { Account, AccountType } from '../types'
 import { ErrorBanner, LedgerGate, money, Sheet, Top } from '../ui'
 import { useLedger } from '../useLedger'
+import { t } from '../i18n'
 
 const TYPE_LABEL: Record<AccountType, string> = {
   bank: 'Bank',
   ewallet: 'E-wallet',
-  cash: 'Tunai',
-  credit: 'Kad kredit',
-  investment: 'Simpanan',
+  cash: t('Tunai'),
+  credit: t('Kad kredit'),
+  investment: t('Simpanan'),
 }
 
 export function AccountsPage() {
@@ -31,11 +32,11 @@ function AccountsInner() {
   return (
     <div className="stack">
       <Top
-        title="Akaun"
+        title={t('Akaun')}
         back
         action={
           <button type="button" className="link" onClick={() => setEditing('new')}>
-            + Tambah
+            {t('+ Tambah')}
           </button>
         }
       />
@@ -52,12 +53,12 @@ function AccountsInner() {
               <span className="row__main">
                 <span className="row__title" style={{ display: 'block' }}>
                   {a.name}
-                  {a.archived ? ' (arkib)' : ''}
+                  {a.archived ? ` ${t('(arkib)')}` : ''}
                 </span>
                 <span className="row__meta" style={{ display: 'block' }}>
                   {TYPE_LABEL[a.type]}
-                  {a.in_total !== false ? '' : ' · tak dikira dalam jumlah'}
-                  {a.notify_apps.length ? ` · auto: ${a.notify_apps.join(', ')}` : ''}
+                  {a.in_total !== false ? '' : ` · ${t('tak dikira dalam jumlah')}`}
+                  {a.notify_apps.length ? ` · ${t('auto: {apps}', { apps: a.notify_apps.join(', ') })}` : ''}
                 </span>
               </span>
               <span className={`row__right${bal(a.id) < 0 ? ' neg' : ''}`}>{money(bal(a.id))}</span>
@@ -67,7 +68,7 @@ function AccountsInner() {
       </div>
       <div className="card">
         <div className="kv kv--total">
-          <span>Jumlah baki</span>
+          <span>{t('Jumlah baki')}</span>
           <span>{money(total)}</span>
         </div>
       </div>
@@ -113,10 +114,10 @@ function AccountSheet({ account, onClose }: { account: Account | null; onClose: 
   }
 
   return (
-    <Sheet title={account ? account.name : 'Akaun baru'} onClose={onClose}>
+    <Sheet title={account ? account.name : t('Akaun baru')} onClose={onClose}>
       <form className="stack" onSubmit={submit}>
         <label className="field">
-          Nama
+          {t('Nama')}
           <input value={name} onChange={(e) => setName(e.target.value)} required />
         </label>
         <div className="seg">
@@ -127,35 +128,35 @@ function AccountSheet({ account, onClose }: { account: Account | null; onClose: 
           ))}
         </div>
         <label className="field">
-          Baki permulaan (RM)
+          {t('Baki permulaan (RM)')}
           <input type="number" step="0.01" value={opening} onChange={(e) => setOpening(e.target.value)} />
         </label>
-        <p className="faint small">Baki sebelum transaksi pertama. Kalau baki tak sama dengan bank, laraskan angka ni.</p>
+        <p className="faint small">{t('Baki sebelum transaksi pertama. Kalau baki tak sama dengan bank, laraskan angka ni.')}</p>
         <label className="field">
-          Nama app notification (pisah dengan koma)
+          {t('Nama app notification (pisah dengan koma)')}
           <input value={apps} onChange={(e) => setApps(e.target.value)} placeholder="TNG eWallet" />
         </label>
-        <p className="faint small">Notification dari app ni direkod terus ke akaun ni. Mesti sama dengan nilai "app" dalam Shortcut.</p>
+        <p className="faint small">{t('Notification dari app ni direkod terus ke akaun ni. Mesti sama dengan nilai "app" dalam Shortcut.')}</p>
         <label className="field">
-          Nota (pilihan)
-          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Contoh: pecahan akaun KWSP" />
+          {t('Nota (pilihan)')}
+          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('Contoh: pecahan akaun KWSP')} />
         </label>
         <div className="field">
-          Bank atau e-wallet
+          {t('Bank atau e-wallet')}
           <BankPicker value={logo} onChange={setLogo} />
         </div>
         <label className="check">
           <input type="checkbox" checked={inTotal} onChange={(e) => setInTotal(e.target.checked)} />
-          Kira dalam "Jumlah baki" dan laporan bulanan
+          {t('Kira dalam "Jumlah baki" dan laporan bulanan')}
         </label>
         {account ? (
           <label className="check">
             <input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} />
-            Arkibkan (sorok dari Home)
+            {t('Arkibkan (sorok dari Home)')}
           </label>
         ) : null}
         <button type="submit" className="btn btn--primary btn--block" disabled={busy}>
-          Simpan
+          {t('Simpan')}
         </button>
       </form>
     </Sheet>

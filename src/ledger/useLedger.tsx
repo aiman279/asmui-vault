@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react'
 import { getSession, onSessionChange, rest, sbConfigured, type Session } from '../lib/sb'
+import { catLabel } from './i18n'
 import { monthKeyNow, monthRange } from './time'
 import type {
   Account,
@@ -139,7 +140,7 @@ export function LedgerProvider({ children }: { children: ReactNode }) {
     [accounts],
   )
   const categoryName = useCallback(
-    (id: string | null) => (id ? (categories.find((c) => c.id === id)?.name ?? id) : ''),
+    (id: string | null) => (id ? catLabel(id, categories.find((c) => c.id === id)?.name ?? id) : ''),
     [categories],
   )
 

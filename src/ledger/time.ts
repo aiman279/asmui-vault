@@ -1,3 +1,4 @@
+import { t } from './i18n'
 // All dates are shown in Malaysia time, whatever the phone's timezone.
 const TZ = 'Asia/Kuala_Lumpur'
 
@@ -40,8 +41,8 @@ export function shiftMonth(month: string, delta: number): string {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`
 }
 
-const MONTHS_MS = ['Jan', 'Feb', 'Mac', 'Apr', 'Mei', 'Jun', 'Jul', 'Ogo', 'Sep', 'Okt', 'Nov', 'Dis']
-const DAYS_MS = ['Ahad', 'Isnin', 'Selasa', 'Rabu', 'Khamis', 'Jumaat', 'Sabtu']
+const MONTHS_MS = ['Jan', t('Feb'), t('Mac'), t('Apr'), t('Mei'), t('Jun'), t('Jul'), t('Ogo'), t('Sep'), t('Okt'), t('Nov'), t('Dis')]
+const DAYS_MS = [t('Ahad'), t('Isnin'), t('Selasa'), t('Rabu'), t('Khamis'), t('Jumaat'), t('Sabtu')]
 
 export function monthLabel(month: string): string {
   const [y, m] = month.split('-').map(Number)
@@ -53,7 +54,7 @@ export function dayLabel(date: string): string {
   const d = new Date(`${date}T00:00:00Z`)
   const yesterday = new Date(`${today}T00:00:00Z`)
   yesterday.setUTCDate(yesterday.getUTCDate() - 1)
-  if (date === today) return 'Hari ini'
-  if (date === yesterday.toISOString().slice(0, 10)) return 'Semalam'
+  if (date === today) return t('Hari ini')
+  if (date === yesterday.toISOString().slice(0, 10)) return t('Semalam')
   return `${DAYS_MS[d.getUTCDay()]}, ${d.getUTCDate()} ${MONTHS_MS[d.getUTCMonth()]}`
 }

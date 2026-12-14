@@ -2,6 +2,7 @@ import { driverSummary } from '../stats'
 import { dayLabel } from '../time'
 import { ErrorBanner, LedgerGate, money, MonthNav, Top } from '../ui'
 import { useLedger } from '../useLedger'
+import { t } from '../i18n'
 
 export function DriverPage() {
   return (
@@ -24,14 +25,14 @@ function DriverInner() {
       <MonthNav />
 
       <section className="hero">
-        <span className="hero__label">Bersih Bolt & Grab</span>
+        <span className="hero__label">{t('Bersih Bolt & Grab')}</span>
         <div className="hero__value">
           <small>RM</small>
           {totals.net.toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
         </div>
         <div className="hero__sub">
-          <span className="muted">{activeDays} hari drive</span>
-          <span className="muted">purata {money(perDay)}/hari</span>
+          <span className="muted">{t('{n} hari drive', { n: activeDays })}</span>
+          <span className="muted">{t('purata {amount}/hari', { amount: money(perDay) })}</span>
         </div>
       </section>
 
@@ -45,31 +46,31 @@ function DriverInner() {
           <div className="stat__value in">{money(totals.grab)}</div>
         </div>
         <div className="stat">
-          <div className="stat__label">Minyak</div>
+          <div className="stat__label">{t('Minyak')}</div>
           <div className="stat__value">−{money(totals.fuel)}</div>
         </div>
         <div className="stat">
-          <div className="stat__label">Tol</div>
+          <div className="stat__label">{t('Tol')}</div>
           <div className="stat__value">−{money(totals.toll)}</div>
         </div>
       </div>
 
       <div className="card">
         <div className="kv">
-          <span className="muted">Jumlah income</span>
+          <span className="muted">{t('Jumlah income')}</span>
           <span>{money(income)}</span>
         </div>
         <div className="kv">
-          <span className="muted">Kos (minyak + tol)</span>
+          <span className="muted">{t('Kos (minyak + tol)')}</span>
           <span>−{money(totals.fuel + totals.toll)}</span>
         </div>
         <div className="kv kv--total">
-          <span>Bersih</span>
+          <span>{t('Bersih')}</span>
           <span>{money(totals.net)}</span>
         </div>
       </div>
 
-      <span className="section-title">Ikut hari</span>
+      <span className="section-title">{t('Ikut hari')}</span>
       {days.length ? (
         <div className="card card--flush">
           <div className="list">
@@ -80,7 +81,7 @@ function DriverInner() {
                     {dayLabel(d.date)}
                   </span>
                   <span className="row__meta" style={{ display: 'block' }}>
-                    Bolt {money(d.bolt)} · Grab {money(d.grab)} · kos {money(d.fuel + d.toll)}
+                    {t('Bolt {bolt} · Grab {grab} · kos {cost}', { bolt: money(d.bolt), grab: money(d.grab), cost: money(d.fuel + d.toll) })}
                   </span>
                   <span className="bar" style={{ display: 'block' }}>
                     <span style={{ width: `${Math.max(0, (d.net / best) * 100)}%` }} />
@@ -92,10 +93,10 @@ function DriverInner() {
           </div>
         </div>
       ) : (
-        <div className="card empty">Belum ada rekod Bolt/Grab bulan ni.</div>
+        <div className="card empty">{t('Belum ada rekod Bolt/Grab bulan ni.')}</div>
       )}
       <p className="faint small" style={{ padding: '0 4px' }}>
-        Minyak & tol dikira dari subkategori Transport → Minyak / Tol.
+        {t('Minyak & tol dikira dari subkategori Transport → Minyak / Tol.')}
       </p>
     </div>
   )

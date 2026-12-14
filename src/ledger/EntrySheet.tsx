@@ -5,6 +5,7 @@ import { localParts, nowParts, toIso } from './time'
 import type { Transaction, Transfer, TxType } from './types'
 import { Sheet } from './ui'
 import { useLedger } from './useLedger'
+import { catLabel, t } from './i18n'
 
 export type EntryTarget =
   | { mode: 'new'; kind?: TxType | 'transfer'; accountId?: string; category?: string; note?: string }
@@ -105,7 +106,7 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
     try {
       const occurred_at = toIso(f.date, f.time)
       if (isTransfer) {
-        if (!f.account || !f.to || f.account === f.to) throw new Error('Pilih dua akaun berbeza')
+        if (!f.account || !f.to || f.account === f.to) throw new Error(t('Pilih dua akaun berbeza'))
         await saveTransfer(
           { from_account_id: f.account, to_account_id: f.to, amount, occurred_at, note: f.note.trim() },
           target.mode === 'edit-transfer' ? target.transfer.id : undefined,
@@ -134,7 +135,7 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
   }
 
   async function remove() {
-    if (!window.confirm('Padam rekod ni?')) return
+    if (!window.confirm(t('Padam rekod ni?'))) return
     setBusy(true)
     try {
       if (target.mode === 'edit-tx') await deleteTransaction(target.tx.id)
@@ -156,7 +157,7 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
     }
   }
 
-  const title = editing ? 'Edit' : isTransfer ? 'Transfer' : f.kind === 'income' ? 'Duit masuk' : 'Belanja'
+  const title = editing ? 'Edit' : isTransfer ? 'Transfer' : f.kind === 'income' ? 'Duit masuk' : t('Belanja')
 
   return (
     <Sheet title={title} onClose={onClose}>
@@ -189,7 +190,7 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
         {isTransfer ? (
           <div className="grid2">
             <label className="field">
-              Dari
+              {t('Dari')}
               <select value={f.account} onChange={(e) => set('account', e.target.value)}>
                 {active.map((a) => (
                   <option key={a.id} value={a.id}>
@@ -199,7 +200,7 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
               </select>
             </label>
             <label className="field">
-              Ke
+              {t('Ke')}
               <select value={f.to} onChange={(e) => set('to', e.target.value)}>
                 {active.map((a) => (
                   <option key={a.id} value={a.id}>
@@ -222,7 +223,7 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
                   <b style={f.category === c.id ? undefined : { color: catMeta(c.id).tone }}>
                     <Icon name={catMeta(c.id).icon} size={22} />
                   </b>
-                  {c.name}
+                  {catLabel(c.id, c.name)}
                 </button>
               ))}
             </div>
@@ -235,7 +236,7 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
                     className={`chip${f.sub === c.id ? ' on' : ''}`}
                     onClick={() => set('sub', f.sub === c.id ? '' : c.id)}
                   >
-                    <Icon name={catMeta(c.id).icon} size={15} /> {c.name}
+                    <Icon name={catMeta(c.id).icon} size={15} /> {catLabel(c.id, c.name)}
                   </button>
                 ))}
               </div>
@@ -251,17 +252,17 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
         )}
 
         <label className="field">
-          Catatan
-          <input value={f.note} onChange={(e) => set('note', e.target.value)} placeholder="Nama penghantar / kedai" />
+          {t('Catatan')}
+          <input value={f.note} onChange={(e) => set('note', e.target.value)} placeholder={t('Nama penghantar / kedai')} />
         </label>
 
         <div className="grid2">
           <label className="field">
-            Tarikh
+            {t('Tarikh')}
             <input type="date" value={f.date} onChange={(e) => set('date', e.target.value)} required />
           </label>
           <label className="field">
-            Masa
+            {t('Masa')}
             <input type="time" value={f.time} onChange={(e) => set('time', e.target.value)} />
           </label>
         </div>
@@ -269,22 +270,22 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
         {!isTransfer ? (
           <label className="check">
             <input type="checkbox" checked={f.exclude} onChange={(e) => set('exclude', e.target.checked)} />
-            Jangan kira dalam laporan
+            {t('Jangan kira dalam laporan')}
           </label>
         ) : null}
 
         <button type="submit" className="btn btn--primary btn--block" disabled={busy}>
-          {busy ? '…' : 'Simpan'}
+          {busy ? '…' : t('Simpan')}
         </button>
 
         {target.mode === 'edit-tx' ? (
           <div className="card" style={{ background: 'var(--card-2)' }}>
             <p className="small muted">
-              Duit ni sebenarnya pindah antara akaun sendiri? Jadikan transfer {target.tx.type === 'expense' ? 'ke' : 'dari'}:
+              {t('Duit ni sebenarnya pindah antara akaun sendiri? Jadikan transfer {dir}:', { dir: target.tx.type === 'expense' ? t('ke') : t('dari') })}
             </p>
             <div className="grid2" style={{ marginTop: 10 }}>
               <select className="input" value={convertTo} onChange={(e) => setConvertTo(e.target.value)}>
-                <option value="">Pilih akaun…</option>
+                <option value="">{t('Pilih akaun…')}</option>
                 {active
                   .filter((a) => a.id !== target.tx.account_id)
                   .map((a) => (
@@ -294,7 +295,7 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
                   ))}
               </select>
               <button type="button" className="btn" disabled={!convertTo || busy} onClick={convert}>
-                Jadikan transfer
+                {t('Jadikan transfer')}
               </button>
             </div>
           </div>
@@ -302,7 +303,7 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
 
         {editing ? (
           <button type="button" className="btn btn--danger btn--block" onClick={remove} disabled={busy}>
-            Padam
+            {t('Padam')}
           </button>
         ) : null}
       </form>

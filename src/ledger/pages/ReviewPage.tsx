@@ -5,14 +5,15 @@ import { localParts } from '../time'
 import type { IngestLog, TxType } from '../types'
 import { ErrorBanner, LedgerGate, money, Top } from '../ui'
 import { useLedger } from '../useLedger'
+import { catLabel, t } from '../i18n'
 
 const STATUS: Record<IngestLog['status'], { icon: IconName; tone: string; label: string }> = {
-  saved: { icon: 'check', tone: '#32d74b', label: 'Disimpan' },
+  saved: { icon: 'check', tone: '#32d74b', label: t('Disimpan') },
   transfer: { icon: 'transfer', tone: '#4f9dff', label: 'Transfer' },
-  review: { icon: 'alert', tone: '#ffb340', label: 'Perlu semak' },
-  skipped: { icon: 'skip', tone: '#8e8e93', label: 'Diabaikan' },
-  duplicate: { icon: 'copy', tone: '#8e8e93', label: 'Pendua' },
-  error: { icon: 'alert', tone: '#ff6961', label: 'Ralat' },
+  review: { icon: 'alert', tone: '#ffb340', label: t('Perlu semak') },
+  skipped: { icon: 'skip', tone: '#8e8e93', label: t('Diabaikan') },
+  duplicate: { icon: 'copy', tone: '#8e8e93', label: t('Pendua') },
+  error: { icon: 'alert', tone: '#ff6961', label: t('Ralat') },
 }
 
 export function ReviewPage() {
@@ -39,11 +40,11 @@ function ReviewInner() {
   return (
     <div className="stack">
       <Top
-        title="Semak"
+        title={t('Semak')}
         back
         action={
           <button type="button" className="link" onClick={reload}>
-            Muat semula
+            {t('Muat semula')}
           </button>
         }
       />
@@ -52,10 +53,10 @@ function ReviewInner() {
       {pending.length ? (
         pending.map((item) => <ReviewCard key={item.id} item={item} onDone={reload} />)
       ) : (
-        <div className="card empty">Tiada yang perlu disemak</div>
+        <div className="card empty">{t('Tiada yang perlu disemak')}</div>
       )}
 
-      <span className="section-title">Log terkini</span>
+      <span className="section-title">{t('Log terkini')}</span>
       <div className="card card--flush">
         <div className="list">
           {log.slice(0, 40).map((l) => (
@@ -76,7 +77,7 @@ function ReviewInner() {
               </span>
             </div>
           ))}
-          {log.length === 0 ? <div className="empty">Belum ada notification diterima.</div> : null}
+          {log.length === 0 ? <div className="empty">{t('Belum ada notification diterima.')}</div> : null}
         </div>
       </div>
     </div>
@@ -119,7 +120,7 @@ function ReviewCard({ item, onDone }: { item: IngestLog; onDone: () => void }) {
   async function ignore() {
     setBusy(true)
     try {
-      await resolveLog(item.id, { status: 'skipped', reason: 'Diabaikan secara manual' })
+      await resolveLog(item.id, { status: 'skipped', reason: t('Diabaikan secara manual') })
       onDone()
     } finally {
       setBusy(false)
@@ -147,7 +148,7 @@ function ReviewCard({ item, onDone }: { item: IngestLog; onDone: () => void }) {
               setCategory(k === 'income' ? 'bolt' : 'other')
             }}
           >
-            {k === 'expense' ? 'Keluar' : 'Masuk'}
+            {k === 'expense' ? 'Keluar' : t('Masuk')}
           </button>
         ))}
       </div>
@@ -166,16 +167,16 @@ function ReviewCard({ item, onDone }: { item: IngestLog; onDone: () => void }) {
       <div className="chips">
         {mains.map((c) => (
           <button key={c.id} type="button" className={`chip${category === c.id ? ' on' : ''}`} onClick={() => setCategory(c.id)}>
-            <Icon name={catMeta(c.id).icon} size={15} /> {c.name}
+            <Icon name={catMeta(c.id).icon} size={15} /> {catLabel(c.id, c.name)}
           </button>
         ))}
       </div>
       <div className="grid2">
         <button type="button" className="btn" onClick={ignore} disabled={busy}>
-          Abaikan
+          {t('Abaikan')}
         </button>
         <button type="submit" className="btn btn--primary" disabled={busy}>
-          Simpan
+          {t('Simpan')}
         </button>
       </div>
     </form>

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { useEntry } from '../ledger/EntrySheet'
 import { useLedger } from '../ledger/useLedger'
+import { t } from '../ledger/i18n'
 
 export function Layout() {
   const { session, configured, reviewCount } = useLedger()
@@ -14,15 +15,15 @@ export function Layout() {
         <Outlet />
       </main>
       {ready ? (
-        <nav className="tabbar" aria-label="Menu utama">
+        <nav className="tabbar" aria-label={t('Menu utama')}>
           <div className="tabbar__inner">
             <Tab to="/" label="Home" icon={<HomeIcon />} end />
-            <Tab to="/tx" label="Transaksi" icon={<ListIcon />} />
-            <button type="button" className="fab" aria-label="Tambah rekod" onClick={() => open({ mode: 'new' })}>
+            <Tab to="/tx" label={t('Transaksi')} icon={<ListIcon />} />
+            <button type="button" className="fab" aria-label={t('Tambah rekod')} onClick={() => open({ mode: 'new' })}>
               +
             </button>
             <Tab to="/driver" label="Driver" icon={<CarIcon />} />
-            <Tab to="/more" label="Lagi" icon={<MoreIcon />} badge={reviewCount} />
+            <Tab to="/more" label={t('Lagi')} icon={<MoreIcon />} badge={reviewCount} />
           </div>
         </nav>
       ) : null}

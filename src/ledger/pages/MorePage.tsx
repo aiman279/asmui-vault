@@ -5,6 +5,7 @@ import { Badge, type IconName } from '../icons'
 import { lockSupported, useLock } from '../lock'
 import { LedgerGate, Top } from '../ui'
 import { useLedger } from '../useLedger'
+import { lang, setLang, t } from '../i18n'
 
 export function MorePage() {
   return (
@@ -17,15 +18,15 @@ export function MorePage() {
 function MoreInner() {
   const { reviewCount, accounts, rules } = useLedger()
   const items = [
-    { to: '/akaun', icon: 'landmark' as IconName, tone: '#4f9dff', title: 'Akaun', meta: `${accounts.filter((a) => !a.archived).length} akaun · baki & notification app` },
-    { to: '/semak', icon: 'bell' as IconName, tone: '#ffb340', title: 'Semak notification', meta: 'Yang tak pasti & log terkini', badge: reviewCount },
-    { to: '/peraturan', icon: 'sliders' as IconName, tone: '#7d7aff', title: 'Peraturan auto', meta: `${rules.length} peraturan kategori` },
-    { to: '/setup', icon: 'link' as IconName, tone: '#32d74b', title: 'Setup Shortcut', meta: 'Sambung notification bank & Apple Pay' },
+    { to: '/akaun', icon: 'landmark' as IconName, tone: '#4f9dff', title: t('Akaun'), meta: t('{n} akaun · baki & notification app', { n: accounts.filter((a) => !a.archived).length }) },
+    { to: '/semak', icon: 'bell' as IconName, tone: '#ffb340', title: t('Semak notification'), meta: t('Yang tak pasti & log terkini'), badge: reviewCount },
+    { to: '/peraturan', icon: 'sliders' as IconName, tone: '#7d7aff', title: t('Peraturan auto'), meta: t('{n} peraturan kategori', { n: rules.length }) },
+    { to: '/setup', icon: 'link' as IconName, tone: '#32d74b', title: t('Setup Shortcut'), meta: t('Sambung notification bank & Apple Pay') },
   ]
 
   return (
     <div className="stack">
-      <Top title="Lagi" />
+      <Top title={t('Lagi')} />
       <div className="card card--flush">
         <div className="list">
           {items.map((i) => (
@@ -46,13 +47,32 @@ function MoreInner() {
         </div>
       </div>
 
+      <div className="card card--flush">
+        <div className="row">
+          <Badge name="file" tone="#64d2ff" />
+          <span className="row__main">
+            <span className="row__title" style={{ display: 'block' }}>
+              {t('Bahasa')}
+            </span>
+          </span>
+          <div className="seg" style={{ width: 120 }}>
+            <button type="button" className={lang === 'ms' ? 'on' : ''} onClick={() => lang !== 'ms' && setLang('ms')}>
+              BM
+            </button>
+            <button type="button" className={lang === 'en' ? 'on' : ''} onClick={() => lang !== 'en' && setLang('en')}>
+              EN
+            </button>
+          </div>
+        </div>
+      </div>
+
       <FaceIdRow />
 
       <div className="card">
-        <p className="small muted">Log masuk sebagai</p>
+        <p className="small muted">{t('Log masuk sebagai')}</p>
         <p style={{ marginTop: 4 }}>{getSession()?.user.email ?? '—'}</p>
         <button type="button" className="btn btn--block" style={{ marginTop: 12 }} onClick={() => signOut()}>
-          Log keluar
+          {t('Log keluar')}
         </button>
       </div>
 
@@ -76,9 +96,9 @@ function FaceIdRow() {
     if (enabled) return disable()
     try {
       await enable()
-      setMsg('Face ID dihidupkan. App akan minta Face ID bila dibuka.')
+      setMsg(t('Face ID dihidupkan. App akan minta Face ID bila dibuka.'))
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : 'Tak berjaya hidupkan Face ID')
+      setMsg(e instanceof Error ? e.message : t('Tak berjaya hidupkan Face ID'))
     }
   }
 
@@ -88,16 +108,16 @@ function FaceIdRow() {
         <Badge name="shield" tone="#32d74b" />
         <span className="row__main">
           <span className="row__title" style={{ display: 'block' }}>
-            Kunci dengan Face ID
+            {t('Kunci dengan Face ID')}
           </span>
           <span className="row__meta" style={{ display: 'block' }}>
-            {supported === false ? 'Tak disokong dalam browser ni' : 'Minta Face ID setiap kali buka app'}
+            {supported === false ? 'Tak disokong dalam browser ni' : t('Minta Face ID setiap kali buka app')}
           </span>
         </span>
         <button
           type="button"
           className={`toggle${enabled ? ' on' : ''}`}
-          aria-label="Kunci dengan Face ID"
+          aria-label={t('Kunci dengan Face ID')}
           disabled={supported === false}
           onClick={() => void toggle()}
         />

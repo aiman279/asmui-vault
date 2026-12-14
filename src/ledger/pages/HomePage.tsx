@@ -11,6 +11,7 @@ import { monthKeyNow, monthLabel } from '../time'
 import type { AccountBalance } from '../types'
 import { ErrorBanner, LedgerGate, money } from '../ui'
 import { useLedger } from '../useLedger'
+import { t } from '../i18n'
 
 const HIDE_KEY = 'sidecash-hide-balance'
 
@@ -29,7 +30,7 @@ function accountColor(b: AccountBalance): string {
   return accountMeta(b.type).tone
 }
 
-const TYPE_LABEL: Record<string, string> = { bank: 'Bank', ewallet: 'E-wallet', cash: 'Tunai', credit: 'Kad kredit', investment: 'Simpanan' }
+const TYPE_LABEL: Record<string, string> = { bank: 'Bank', ewallet: 'E-wallet', cash: t('Tunai'), credit: t('Kad kredit'), investment: t('Simpanan') }
 
 export function HomePage() {
   return (
@@ -111,9 +112,9 @@ function HomeInner() {
   const fmt = (n: number) => (hidden ? 'RM ••••' : money(n))
   const tiles: { to: string; icon: IconName; label: string; badge?: number }[] = [
     { to: '/driver', icon: 'steering', label: 'Driver' },
-    { to: '/semak', icon: 'bell', label: 'Semak', badge: reviewCount },
-    { to: '/akaun', icon: 'landmark', label: 'Akaun' },
-    { to: '/peraturan', icon: 'sliders', label: 'Peraturan' },
+    { to: '/semak', icon: 'bell', label: t('Semak'), badge: reviewCount },
+    { to: '/akaun', icon: 'landmark', label: t('Akaun') },
+    { to: '/peraturan', icon: 'sliders', label: t('Peraturan') },
   ]
 
   return (
@@ -121,7 +122,7 @@ function HomeInner() {
       <div className="top">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <span className="avatar">{(name[0] ?? 'S').toUpperCase()}</span>
-          <span style={{ fontSize: '1.15rem', fontWeight: 600 }}>Hi, {name || 'kau'}</span>
+          <span style={{ fontSize: '1.15rem', fontWeight: 600 }}>{t('Hi, {name}', { name: name || t('kau') })}</span>
         </div>
         <Link to="/semak" className="round-btn" aria-label="Notification">
           <Icon name="bell" size={20} />
@@ -136,19 +137,19 @@ function HomeInner() {
       <ErrorBanner />
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 2px' }}>
-        <span className="muted">Jumlah baki</span>
+        <span className="muted">{t('Jumlah baki')}</span>
         <strong style={{ fontSize: '1.2rem', fontVariantNumeric: 'tabular-nums' }}>{fmt(round2(total))}</strong>
-        <button type="button" className="eye" onClick={toggleHidden} aria-label={hidden ? 'Tunjuk baki' : 'Sorok baki'}>
+        <button type="button" className="eye" onClick={toggleHidden} aria-label={hidden ? 'Tunjuk baki' : t('Sorok baki')}>
           <Icon name={hidden ? 'eyeOff' : 'eye'} size={18} />
         </button>
       </div>
 
       <div className="quick">
         <button type="button" onClick={() => open({ mode: 'new', kind: 'expense' })}>
-          <span style={{ color: 'var(--red)' }}>↑</span> Keluar
+          <span style={{ color: 'var(--red)' }}>↑</span> {t('Keluar')}
         </button>
         <button type="button" onClick={() => open({ mode: 'new', kind: 'income' })}>
-          <span style={{ color: 'var(--green)' }}>↓</span> Masuk
+          <span style={{ color: 'var(--green)' }}>↓</span> {t('Masuk')}
         </button>
         <button type="button" onClick={() => open({ mode: 'new', kind: 'transfer' })}>
           <Icon name="transfer" size={16} /> Transfer
@@ -197,16 +198,16 @@ function HomeInner() {
                   <span className="acard__name">{b.name}</span>
                   <span className="acard__type">
                     {TYPE_LABEL[b.type] ?? b.type}
-                    {b.in_total !== false ? '' : ' · tak dikira dalam jumlah'}
+                    {b.in_total !== false ? '' : ` · ${t('tak dikira dalam jumlah')}`}
                   </span>
                 </span>
                 {b.type === 'investment' ? (
                   <button
                     type="button"
                     className="acard__action"
-                    onClick={() => open({ mode: 'new', kind: 'income', accountId: b.id, category: 'caruman_kwsp', note: 'Caruman KWSP' })}
+                    onClick={() => open({ mode: 'new', kind: 'income', accountId: b.id, category: 'caruman_kwsp', note: t('Caruman KWSP') })}
                   >
-                    + Caruman
+                    {t('+ Caruman')}
                   </button>
                 ) : null}
               </div>
@@ -223,11 +224,11 @@ function HomeInner() {
               </div>
               <div className="acard__foot">
                 <div>
-                  <span className="acard__label">Masuk bulan ni</span>
+                  <span className="acard__label">{t('Masuk bulan ni')}</span>
                   <span className="acard__num">{fmt(round2(m.income))}</span>
                 </div>
                 <div>
-                  <span className="acard__label">Keluar bulan ni</span>
+                  <span className="acard__label">{t('Keluar bulan ni')}</span>
                   <span className="acard__num">{fmt(round2(m.spent))}</span>
                 </div>
               </div>
@@ -240,7 +241,7 @@ function HomeInner() {
         {visible.map((b, i) => (
           <button key={b.id} type="button" className={i === index ? 'on' : ''} onClick={() => setIndex(i)} aria-label={b.name} />
         ))}
-        <Link to="/akaun" className="dots__add" aria-label="Urus akaun">
+        <Link to="/akaun" className="dots__add" aria-label={t('Urus akaun')}>
           +
         </Link>
       </div>
@@ -261,14 +262,14 @@ function HomeInner() {
 
       <div className="card card--flush">
         <div className="top" style={{ padding: '6px 16px 2px', minHeight: 40 }}>
-          <strong style={{ fontSize: '1.05rem' }}>Terkini{current ? ` · ${current.name}` : ''}</strong>
+          <strong style={{ fontSize: '1.05rem' }}>{t('Terkini')}{current ? ` · ${current.name}` : ''}</strong>
           {month === monthKeyNow() ? (
             <Link to={current ? `/tx?account=${current.id}` : '/tx'} className="link">
-              Lihat semua
+              {t('Lihat semua')}
             </Link>
           ) : (
             <button type="button" className="link" onClick={() => setMonth(monthKeyNow())}>
-              Ke {monthLabel(monthKeyNow())}
+              {t('Ke {month}', { month: monthLabel(monthKeyNow()) })}
             </button>
           )}
         </div>
@@ -279,7 +280,7 @@ function HomeInner() {
             ))}
           </div>
         ) : (
-          <div className="empty">Belum ada transaksi bulan ni.</div>
+          <div className="empty">{t('Belum ada transaksi bulan ni.')}</div>
         )}
       </div>
     </div>

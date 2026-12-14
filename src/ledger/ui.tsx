@@ -4,6 +4,7 @@ import { signIn, signUp } from '../lib/sb'
 import { formatMoney } from '../utils/format'
 import { monthLabel, shiftMonth } from './time'
 import { useLedger } from './useLedger'
+import { t } from './i18n'
 
 export const money = formatMoney
 
@@ -35,7 +36,7 @@ export function Top({ title, back, action }: { title: string; back?: boolean; ac
     <div className="stack" style={{ gap: 4 }}>
       {back ? (
         <button type="button" className="back" onClick={() => nav(-1)}>
-          ‹ Kembali
+          {t('‹ Kembali')}
         </button>
       ) : null}
       <div className="top">
@@ -50,11 +51,11 @@ export function MonthNav() {
   const { month, setMonth } = useLedger()
   return (
     <div className="month-nav">
-      <button type="button" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="Bulan sebelum">
+      <button type="button" onClick={() => setMonth(shiftMonth(month, -1))} aria-label={t('Bulan sebelum')}>
         ‹
       </button>
       <strong>{monthLabel(month)}</strong>
-      <button type="button" onClick={() => setMonth(shiftMonth(month, 1))} aria-label="Bulan seterusnya">
+      <button type="button" onClick={() => setMonth(shiftMonth(month, 1))} aria-label={t('Bulan seterusnya')}>
         ›
       </button>
     </div>
@@ -74,9 +75,9 @@ export function LedgerGate({ children }: { children: ReactNode }) {
       <div className="stack">
         <Top title="Sidecash" />
         <div className="card">
-          <p>Sambung Supabase dulu.</p>
+          <p>{t('Sambung Supabase dulu.')}</p>
           <p className="muted small" style={{ marginTop: 8 }}>
-            Tetapkan <code>VITE_SUPABASE_URL</code> dan <code>VITE_SUPABASE_ANON_KEY</code> di Vercel, kemudian deploy semula.
+            Set <code>VITE_SUPABASE_URL</code> + <code>VITE_SUPABASE_ANON_KEY</code> (Vercel) → deploy.
           </p>
         </div>
       </div>
@@ -99,7 +100,7 @@ function Login() {
     try {
       if (mode === 'in') await signIn(email.trim(), password)
       else if ((await signUp(email.trim(), password)) === 'confirm-email') {
-        setMsg('Semak email untuk sahkan akaun, kemudian log masuk.')
+        setMsg(t('Semak email untuk sahkan akaun, kemudian log masuk.'))
       }
     } catch (err) {
       setMsg(err instanceof Error ? err.message : String(err))
@@ -112,14 +113,14 @@ function Login() {
     <form className="stack" onSubmit={submit} style={{ paddingTop: '12vh' }}>
       <div>
         <h1 style={{ fontSize: '2.2rem', fontWeight: 700, letterSpacing: '-0.03em' }}>Sidecash</h1>
-        <p className="muted">Gaji, Bolt & Grab, belanja — semua dalam satu tempat.</p>
+        <p className="muted">{t('Gaji, Bolt & Grab, belanja — semua dalam satu tempat.')}</p>
       </div>
       <div className="seg">
         <button type="button" className={mode === 'in' ? 'on' : ''} onClick={() => setMode('in')}>
-          Log masuk
+          {t('Log masuk')}
         </button>
         <button type="button" className={mode === 'up' ? 'on' : ''} onClick={() => setMode('up')}>
-          Daftar
+          {t('Daftar')}
         </button>
       </div>
       <label className="field">
@@ -127,7 +128,7 @@ function Login() {
         <input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
       </label>
       <label className="field">
-        Kata laluan
+        {t('Kata laluan')}
         <input
           type="password"
           autoComplete={mode === 'in' ? 'current-password' : 'new-password'}
@@ -139,7 +140,7 @@ function Login() {
       </label>
       {msg ? <p className="banner banner--warn">{msg}</p> : null}
       <button type="submit" className="btn btn--primary btn--block" disabled={busy}>
-        {busy ? '…' : mode === 'in' ? 'Log masuk' : 'Daftar'}
+        {busy ? '…' : mode === 'in' ? 'Log masuk' : t('Daftar')}
       </button>
     </form>
   )
@@ -153,7 +154,7 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
         <div className="sheet__grab" />
         <div className="sheet__head">
           <button type="button" className="link" onClick={onClose}>
-            Batal
+            {t('Batal')}
           </button>
           <h2>{title}</h2>
           <span style={{ width: 44 }} />

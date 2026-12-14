@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { getSession } from '../lib/sb'
 import { Icon } from './icons'
+import { t } from './i18n'
 
 const CRED_KEY = 'sidecash-lock-cred'
 const RELOCK_AFTER_MS = 60_000
@@ -83,7 +84,7 @@ export function LockGate({ children }: { children: ReactNode }) {
       })
       setLocked(false)
     } catch {
-      setError('Tak berjaya. Cuba lagi.')
+      setError(t('Tak berjaya. Cuba lagi.'))
     }
   }, [cred])
 
@@ -107,7 +108,7 @@ export function LockGate({ children }: { children: ReactNode }) {
         timeout: 60_000,
       },
     })) as PublicKeyCredential | null
-    if (!created) throw new Error('Dibatalkan')
+    if (!created) throw new Error(t('Dibatalkan'))
     const id = b64(created.rawId)
     localStorage.setItem(CRED_KEY, id)
     setCred(id)
@@ -126,11 +127,11 @@ export function LockGate({ children }: { children: ReactNode }) {
           <div className="lock__mark">
             <Icon name="shield" size={34} />
           </div>
-          <h1>Sidecash dikunci</h1>
-          <p className="muted">Guna Face ID untuk buka.</p>
+          <h1>{t('Sidecash dikunci')}</h1>
+          <p className="muted">{t('Guna Face ID untuk buka.')}</p>
           {error ? <p className="small" style={{ color: 'var(--red)' }}>{error}</p> : null}
           <button type="button" className="btn btn--primary" onClick={() => void unlock()}>
-            Buka dengan Face ID
+            {t('Buka dengan Face ID')}
           </button>
         </div>
       ) : (

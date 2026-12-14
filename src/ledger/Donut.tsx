@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { catMeta } from './meta'
 import { money } from './ui'
+import { t } from './i18n'
 
 export interface Slice {
   id: string
@@ -53,7 +54,7 @@ export function SpendDonut({ slices, total }: { slices: Slice[]; total: number }
               })
             : null}
           <text x="90" y="82" textAnchor="middle" className="donut__cap">
-            Belanja
+            {t('Belanja')}
           </text>
           <text x="90" y="104" textAnchor="middle" className="donut__val">
             {money(total)}
@@ -71,7 +72,7 @@ export function SpendDonut({ slices, total }: { slices: Slice[]; total: number }
             <button type="button" className="legend legend--btn" onClick={() => setExpanded(!expanded)}>
               <span className="legend__dot" style={{ background: '#48484a' }} />
               <span className="legend__label">
-                {rest.length} lagi {expanded ? '⌃' : '⌄'}
+                {t('{n} lagi', { n: rest.length })} {expanded ? '⌃' : '⌄'}
               </span>
               <span className="legend__pct">{pct(restSum)}%</span>
             </button>

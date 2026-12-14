@@ -6,6 +6,7 @@ import { dayLabel, localParts } from './time'
 import type { FeedItem } from './types'
 import { money } from './ui'
 import { useLedger } from './useLedger'
+import { t as tr } from './i18n'
 
 export function FeedRow({ item }: { item: FeedItem }) {
   const open = useEntry()
@@ -42,7 +43,7 @@ export function FeedRow({ item }: { item: FeedItem }) {
         <span className="row__meta" style={{ display: 'block' }}>
           {categoryName(cat)} · {accountName(t.account_id)} · {localParts(t.occurred_at).time}
           {t.source === 'auto' ? ' · auto' : ''}
-          {t.exclude_from_reports ? ' · tak dikira' : ''}
+          {t.exclude_from_reports ? ` · ${tr('tak dikira')}` : ''}
         </span>
       </span>
       <span className={`row__right ${t.type === 'income' ? 'in' : 'out'}`}>
@@ -53,18 +54,18 @@ export function FeedRow({ item }: { item: FeedItem }) {
   )
 }
 
-const DAYS = ['AHAD', 'ISNIN', 'SELASA', 'RABU', 'KHAMIS', 'JUMAAT', 'SABTU']
-const MONTHS = ['JAN', 'FEB', 'MAC', 'APR', 'MEI', 'JUN', 'JUL', 'OGO', 'SEP', 'OKT', 'NOV', 'DIS']
+const DAYS = [tr('AHAD'), tr('ISNIN'), tr('SELASA'), tr('RABU'), tr('KHAMIS'), tr('JUMAAT'), tr('SABTU')]
+const MONTHS = ['JAN', 'FEB', tr('MAC'), 'APR', tr('MEI'), 'JUN', 'JUL', tr('OGO'), 'SEP', tr('OKT'), 'NOV', tr('DIS')]
 
 function dayHead(date: string): string {
   const d = new Date(`${date}T00:00:00Z`)
   const label = dayLabel(date)
   const full = `${DAYS[d.getUTCDay()]}, ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`
-  return label === 'Hari ini' || label === 'Semalam' ? `${label.toUpperCase()} · ${full}` : full
+  return label === tr('Hari ini') || label === tr('Semalam') ? `${label.toUpperCase()} · ${full}` : full
 }
 
 /** Feed grouped by day: a header with the day's net, then one card per day. */
-export function FeedList({ items, emptyText = 'Tiada rekod.' }: { items: FeedItem[]; emptyText?: string }) {
+export function FeedList({ items, emptyText = tr('Tiada rekod.') }: { items: FeedItem[]; emptyText?: string }) {
   const groups = useMemo(() => {
     const map = new Map<string, FeedItem[]>()
     for (const item of items) {
