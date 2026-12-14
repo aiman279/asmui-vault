@@ -37,7 +37,7 @@ const AMOUNT_RE =
 const INCOME_RE =
   /\b(received|receive|you got|credited|dikreditkan|terima|diterima|masuk ke akaun|incoming|deposit(?:ed)?|refund(?:ed)?|cash ?back|sent you|transferred you|duitnow received|money in|(?:in)?to your e-?wallet)\b/i
 const EXPENSE_RE =
-  /\b(paid|pay(?:ment)?|spent|spend|debited|didebitkan|deducted|purchase[ds]?|bayar(?:an)?|dibayar|belanja|sent|transfer(?:red)? to|you have transferred|withdraw(?:al|n)?|pengeluaran|charged|sale debit|reload(?:ed)?|top ?up)\b/i
+  /\b(paid|pay(?:ment)?|spent|spend|debited|didebitkan|deducted|purchase[ds]?|bayar(?:an)?|dibayar|belanja|sent|transfer(?:red)? to|you have transferred|successfully transferred|transferred\s+rm|withdraw(?:al|n)?|pengeluaran|charged|sale debit|reload(?:ed)?|top ?up)\b/i
 
 export function normalizeAmount(raw: unknown): number | null {
   if (typeof raw === 'number') return Number.isFinite(raw) && raw > 0 ? round2(raw) : null

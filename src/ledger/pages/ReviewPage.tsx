@@ -89,7 +89,11 @@ function ReviewCard({ item, onDone }: { item: IngestLog; onDone: () => void }) {
   const p = item.parsed
   const [type, setType] = useState<TxType>(p?.direction ?? 'expense')
   const [amount, setAmount] = useState(String(p?.amount ?? ''))
-  const [account, setAccount] = useState(accounts.find((a) => !a.archived)?.id ?? '')
+  // Default to the account whose notification app sent this alert (e.g. TNG eWallet), else the first account.
+  const fromApp = accounts.find(
+    (a) => !a.archived && item.app && a.notify_apps.some((n) => n.toLowerCase() === item.app!.toLowerCase()),
+  )
+  const [account, setAccount] = useState(fromApp?.id ?? accounts.find((a) => !a.archived)?.id ?? '')
   const [category, setCategory] = useState(p?.direction === 'income' ? 'bolt' : 'other')
   const [busy, setBusy] = useState(false)
   const mains = categories.filter((c) => !c.parent_id && (c.kind === 'both' || c.kind === type))
