@@ -90,3 +90,13 @@ Teks asal setiap notification disimpan (`raw`) — kalau parser salah baca forma
 2. Vercel → Settings → Environment Variables: `ANTHROPIC_API_KEY` = key tu (Production).
 3. Deploy semula. Semak: buka `/api/scan` → `configured: true`.
 4. Dalam app: Home → **Scan resit**, atau butang Scan dalam borang tambah rekod.
+
+## Connector Claude (MCP)
+
+1. Vercel → Environment Variables: `MCP_TOKEN` = token rawak panjang (Production) → redeploy.
+2. Claude → Settings → Connectors → Add custom connector:
+   - Name: Sidecash
+   - URL: `https://asmui-vault-three.vercel.app/api/mcp?key=<MCP_TOKEN>`
+3. Tools: get_accounts, list_categories, find_transactions, find_transfers, get_spending_summary,
+   add_transaction, update_transaction, delete_transaction, add_transfer, delete_transfer,
+   convert_to_transfer, get_trips, get_review_queue, resolve_review.
