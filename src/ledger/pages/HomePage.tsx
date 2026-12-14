@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
 import { displayName } from '../../lib/sb'
 import { useEntry } from '../EntrySheet'
@@ -106,6 +106,13 @@ function HomeInner() {
   const ai = useAiAvailable()
   const [drag, setDrag] = useState(0)
   const [dragging, setDragging] = useState(false)
+  // Deck position as a float (1.4 = 40% of the way from card 1 to card 2), animated frame by frame.
+  const [pos, setPos] = useState(0)
+  const [moving, setMoving] = useState(false)
+  const posRef = useRef(0)
+  const dragRef = useRef(0)
+  const raf = useRef(0)
+  useEffect(() => () => cancelAnimationFrame(raf.current), [])
   const gesture = useRef<{ x: number; y: number; t: number; axis: 'x' | 'y' | null } | null>(null)
   const deckRef = useRef<HTMLDivElement>(null)
 
@@ -157,6 +164,12 @@ function HomeInner() {
   function onPointerDown(e: React.PointerEvent) {
     if (e.pointerType === 'mouse' && e.button !== 0) return
     gesture.current = { x: e.clientX, y: e.clientY, t: performance.now(), axis: null }
+    if (moving) {
+      // Catch the card mid-glide: it stays where it is and follows the finger from there.
+      cancelAnimationFrame(raf.current)
+      setMoving(false)
+      setIndex(Math.round(posRef.current))
+    }
   }
   function onPointerMove(e: React.PointerEvent) {
     const g = gesture.current
@@ -174,7 +187,8 @@ function HomeInner() {
     if (g.axis !== 'x') return
     const atEdge = (index === 0 && dx > 0) || (index === last && dx < 0)
     // The card follows the finger a little slower than the finger moves, which reads calmer.
-    setDrag(atEdge ? dx * 0.2 : dx * 0.85)
+    dragRef.current = atEdge ? dx * 0.2 : dx * 0.85
+    setDrag(dragRef.current)
   }
   function onPointerUp(e: React.PointerEvent) {
     const g = gesture.current
@@ -185,10 +199,41 @@ function HomeInner() {
     // Deliberate swipes only: drag past ~35% of the card, or a clear flick that also travelled 60px.
     const threshold = width() * 0.35
     const flick = Math.abs(dx) > 60 && Math.abs(velocity) > 0.9
-    if ((dx < -threshold || (flick && dx < 0)) && index < last) setIndex(index + 1)
-    else if ((dx > threshold || (flick && dx > 0)) && index > 0) setIndex(index - 1)
-    setDragging(false)
+    let target = index
+    if ((dx < -threshold || (flick && dx < 0)) && index < last) target = index + 1
+    else if ((dx > threshold || (flick && dx > 0)) && index > 0) target = index - 1
+    // Start the glide from exactly where the finger left the card.
+    const from = posRef.current - dragRef.current / width()
+    dragRef.current = 0
     setDrag(0)
+    setDragging(false)
+    goTo(target, from)
+  }
+
+  /** Glide the deck to a card with a slow ease-in-out (no CSS jumps). */
+  function goTo(target: number, from = posRef.current) {
+    cancelAnimationFrame(raf.current)
+    setIndex(target)
+    const distance = Math.abs(target - from)
+    if (distance < 0.001) {
+      posRef.current = target
+      setPos(target)
+      return
+    }
+    // ~0.85s for one card, a little longer for jumps from the dots, gentler for a spring-back.
+    const duration = target === Math.round(from) && distance < 0.5 ? 520 : Math.min(1300, 850 + (distance - 1) * 200)
+    const start = performance.now()
+    const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2) // easeInOutCubic
+    setMoving(true)
+    const step = (now: number) => {
+      const t = Math.min(1, (now - start) / duration)
+      const p = from + (target - from) * ease(t)
+      posRef.current = p
+      setPos(p)
+      if (t < 1) raf.current = requestAnimationFrame(step)
+      else setMoving(false)
+    }
+    raf.current = requestAnimationFrame(step)
   }
 
   const fmt = (n: number) => (hidden ? 'RM ••••' : money(n))
@@ -257,7 +302,7 @@ function HomeInner() {
 
       <div
         ref={deckRef}
-        className={`deck${dragging ? ' dragging' : ''}`}
+        className={`deck${dragging || moving ? ' dragging' : ''}`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -265,7 +310,7 @@ function HomeInner() {
       >
         {visible.map((b, i) => {
           // rel: 0 = front, 1/2 = stacked behind, <0 = already swiped away to the left.
-          const rel = i - index - drag / width()
+          const rel = i - pos - drag / width()
           const front = i === index
           const w = width()
           let layer: CSSProperties
@@ -295,7 +340,7 @@ function HomeInner() {
               key={b.id}
               className="acard"
               aria-hidden={!front}
-              onClick={() => !front && !dragging && setIndex(i)}
+              onClick={() => !front && !dragging && !moving && goTo(i)}
               style={{
                 ...layer,
                 background: `radial-gradient(120% 85% at 100% 100%, ${c}55 0%, ${c}14 38%, transparent 62%), linear-gradient(165deg, #202023 0%, #141416 55%, #0e0e10 100%)`,
@@ -363,7 +408,7 @@ function HomeInner() {
 
       <div className="dots">
         {visible.map((b, i) => (
-          <button key={b.id} type="button" className={i === index ? 'on' : ''} onClick={() => setIndex(i)} aria-label={b.name} />
+          <button key={b.id} type="button" className={i === index ? 'on' : ''} onClick={() => goTo(i)} aria-label={b.name} />
         ))}
         <Link to="/akaun" className="dots__add" aria-label={t('Urus akaun')}>
           +
