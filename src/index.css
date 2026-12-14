@@ -37,10 +37,30 @@ html,
 body {
   margin: 0;
   background: var(--bg);
+  width: 100%;
+  /* Lock the page to the screen width: no sideways scrolling or rubber-band on iPhone. */
+  overflow-x: hidden;
+  overscroll-behavior-x: none;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 body {
   min-height: 100dvh;
+  position: relative;
+}
+
+#root {
+  width: 100%;
+  overflow-x: clip;
+}
+
+img,
+svg {
+  max-width: 100%;
 }
 
 button,
@@ -49,6 +69,15 @@ select,
 textarea {
   font: inherit;
   color: inherit;
+}
+
+/* iOS zooms in (and lets the page slide sideways) when a field's text is under 16px. */
+input,
+select,
+textarea {
+  font-size: max(16px, 1em);
+  max-width: 100%;
+  min-width: 0;
 }
 
 button {
@@ -78,8 +107,10 @@ code {
 
 /* ───────── shell ───────── */
 .app {
+  width: 100%;
   max-width: var(--max);
   margin: 0 auto;
+  overflow-x: clip;
   padding: calc(var(--safe-t) + 16px) 16px calc(var(--tab-h) + var(--safe-b) + 28px);
 }
 
@@ -702,6 +733,8 @@ a.row:active {
   margin: 0 auto;
   max-height: 92dvh;
   overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
   background: var(--card);
   border-radius: 24px 24px 0 0;
   padding: 10px 16px calc(var(--safe-b) + 20px);
