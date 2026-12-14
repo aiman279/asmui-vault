@@ -86,6 +86,8 @@ export function parseAlert(title: string, body: string): ParsedAlert {
     }
   }
 
+  // "…amounting to RM 0.01 on …" has no real counterparty: don't keep an amount or date as a name.
+  if (counterparty && /^(rm\s*[\d.,]+|\d[\d\s:/.-]*(am|pm)?)$/i.test(counterparty.trim())) counterparty = null
   return { amount, direction, counterparty, text }
 }
 
