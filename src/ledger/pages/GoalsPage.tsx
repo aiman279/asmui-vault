@@ -2,6 +2,7 @@ import { useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react
 import { catLabel, lang, t } from '../i18n'
 import { Badge, Icon } from '../icons'
 import { catMeta } from '../meta'
+import { shrink } from '../scan'
 import { round2 } from '../stats'
 import { monthKeyNow, nowParts } from '../time'
 import { LedgerGate, money, Sheet } from '../ui'
@@ -46,7 +47,7 @@ type SheetState =
 
 function GoalsInner() {
   const g = useGoals()
-  const { accountName } = useLedger()
+  const { accountName, balances } = useLedger()
   const [sheet, setSheet] = useState<SheetState>(null)
   const [seg, setSeg] = useState<'spend' | 'save' | 'owe' | 'people'>('spend')
   const refs = { spend: useRef<HTMLDivElement>(null), save: useRef<HTMLDivElement>(null), owe: useRef<HTMLDivElement>(null), people: useRef<HTMLDivElement>(null) }
@@ -66,7 +67,11 @@ function GoalsInner() {
   const owedTotal = round2(g.loans.reduce((s, l) => s + loanOwed(l), 0))
   const paidBill = (b: Bill) => g.billPayments.find((p) => p.bill_id === b.id)
 
-  const savedOf = (goal: Goal) => round2(g.goalEntries.filter((e) => e.goal_id === goal.id).reduce((s, e) => s + e.amount, 0))
+  // A goal linked to an account (e.g. Emergency Fund → myASNB) follows that account's balance.
+  const savedOf = (goal: Goal) =>
+    goal.account_id
+      ? round2(balances.find((b) => b.id === goal.account_id)?.balance ?? 0)
+      : round2(g.goalEntries.filter((e) => e.goal_id === goal.id).reduce((s, e) => s + e.amount, 0))
   const savedThisMonth = (goal: Goal) =>
     round2(g.goalEntries.filter((e) => e.goal_id === goal.id && e.occurred_at.slice(0, 7) === month).reduce((s, e) => s + e.amount, 0))
   const savedTotal = round2(g.goals.reduce((s, x) => s + savedOf(x), 0))
@@ -190,8 +195,9 @@ function GoalsInner() {
                     {goal.name}
                   </span>
                   <span className="row__meta" style={{ display: 'block' }}>
+                    {goal.account_id ? `${t('Ikut {acc}', { acc: accountName(goal.account_id) })} · ` : ''}
                     {goal.deadline ? t('Sasaran {d}', { d: fmtDay(goal.deadline) }) : t('Tiada tarikh akhir')}
-                    {thisMonth ? <span style={{ color: 'var(--green)' }}> · +{money(thisMonth)} {t('bulan ni')}</span> : null}
+                    {thisMonth && !goal.account_id ? <span style={{ color: 'var(--green)' }}> · +{money(thisMonth)} {t('bulan ni')}</span> : null}
                   </span>
                 </span>
                 <span className="row__right" style={{ textAlign: 'right' }}>
@@ -217,7 +223,7 @@ function GoalsInner() {
             const next = loanNextDue(l, paidLoan(l))
             return (
               <button key={l.id} type="button" className="row" onClick={() => setSheet({ kind: 'loan', item: l })}>
-                <Badge name={l.kind === 'loan' ? 'landmark' : 'card'} tone={l.kind === 'loan' ? '#4f9dff' : '#ff6b6b'} />
+                <LoanLogo loan={l} />
                 <span className="row__main">
                   <span className="row__title" style={{ display: 'block' }}>
                     {l.name}
@@ -336,6 +342,11 @@ function PersonRow({ name, note, amount, sub, color, onClick }: { name: string; 
       </span>
     </button>
   )
+}
+
+function LoanLogo({ loan }: { loan: Loan }) {
+  if (loan.logo_url) return <span className="loan-logo" style={{ backgroundImage: `url(${loan.logo_url})` }} />
+  return <Badge name={loan.kind === 'loan' ? 'landmark' : 'card'} tone={loan.kind === 'loan' ? '#4f9dff' : '#ff6b6b'} />
 }
 
 function Ring({ pct, color, small }: { pct: number; color: string; small?: boolean }) {
@@ -600,12 +611,13 @@ function GoalForm({ g, item, saved, onClose }: { g: GoalsApi; item: Goal | null;
   const [name, setName] = useState(item?.name ?? '')
   const [target, setTarget] = useState(item ? String(item.target) : '')
   const [deadline, setDeadline] = useState(item?.deadline ?? '')
+  const [account, setAccount] = useState(item?.account_id ?? '')
   const [add, setAdd] = useState('')
   const { busy, wrap } = useBusy()
   return (
     <Sheet title={item ? item.name : t('Simpanan baru')} onClose={onClose}>
       <div className="stack">
-        {item ? (
+        {item && !item.account_id ? (
           <form className="card stack" onSubmit={wrap(() => g.addGoalEntry(item.id, Number(add), ''), onClose)}>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
               <span className="muted">{t('Disimpan')}</span>
@@ -621,7 +633,18 @@ function GoalForm({ g, item, saved, onClose }: { g: GoalsApi; item: Goal | null;
             </div>
           </form>
         ) : null}
-        <form className="stack" onSubmit={wrap(() => g.saveGoal({ id: item?.id, name: name.trim(), target: Number(target), deadline: deadline || null }), onClose)}>
+        {item?.account_id ? (
+          <div className="card stack" style={{ gap: 6 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <span className="muted">{t('Disimpan')}</span>
+              <b>
+                {money(saved)} / {money(item.target)}
+              </b>
+            </div>
+            <p className="small faint">{t('Ikut baki akaun. Untuk tambah, rekod transfer ke akaun tu.')}</p>
+          </div>
+        ) : null}
+        <form className="stack" onSubmit={wrap(() => g.saveGoal({ id: item?.id, name: name.trim(), target: Number(target), deadline: deadline || null, account_id: account || null }), onClose)}>
           <label className="field">
             {t('Nama')}
             <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Emergency Fund" required />
@@ -636,6 +659,10 @@ function GoalForm({ g, item, saved, onClose }: { g: GoalsApi; item: Goal | null;
               <input type="date" value={deadline} onChange={(e) => setDeadline(e.target.value)} />
             </label>
           </div>
+          <label className="field">
+            {t('Ikut baki akaun (pilihan)')}
+            <AccountSelect value={account} onChange={setAccount} allowNone />
+          </label>
           <button type="submit" className="btn btn--block" disabled={busy}>
             {t('Simpan')}
           </button>
@@ -662,11 +689,13 @@ function LoanForm({ g, item, onPay, onClose }: { g: GoalsApi; item: Loan | null;
     due_day: String(item?.due_day ?? 1),
     first_due: item?.first_due ?? nowParts().date,
     account_id: item?.account_id ?? '',
+    logo_url: item?.logo_url ?? null,
   })
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((p) => ({ ...p, [k]: v }))
   const { busy, wrap } = useBusy()
   const save = () =>
     g.saveLoan({
+      logo_url: f.logo_url,
       id: item?.id,
       name: f.name.trim(),
       kind: f.kind as Loan['kind'],
@@ -692,6 +721,29 @@ function LoanForm({ g, item, onPay, onClose }: { g: GoalsApi; item: Loan | null;
             </button>
           </div>
         ) : null}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <label className="logo-pick" style={f.logo_url ? { backgroundImage: `url(${f.logo_url})` } : undefined}>
+            {!f.logo_url ? <Icon name="camera" size={20} /> : null}
+            <input
+              type="file"
+              accept="image/*"
+              hidden
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                e.target.value = ''
+                if (file) void shrink(file, 256, 0.85).then((b64) => set('logo_url', `data:image/jpeg;base64,${b64}`))
+              }}
+            />
+          </label>
+          <span className="small muted" style={{ flex: 1 }}>
+            {f.logo_url ? t('Tekan gambar untuk tukar.') : t('Tambah logo (contoh SPayLater, Perodua, MARA).')}
+            {f.logo_url ? (
+              <button type="button" className="link small" style={{ display: 'block', marginTop: 4 }} onClick={() => set('logo_url', null)}>
+                {t('Buang gambar')}
+              </button>
+            ) : null}
+          </span>
+        </div>
         <label className="field">
           {t('Nama')}
           <input value={f.name} onChange={(e) => set('name', e.target.value)} placeholder="SPayLater" required />

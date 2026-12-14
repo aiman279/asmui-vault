@@ -17,6 +17,7 @@ export interface Goal {
   deadline: string | null
   note: string
   closed: boolean
+  account_id?: string | null
 }
 export interface GoalEntry {
   id: string
@@ -38,6 +39,7 @@ export interface Loan {
   account_id: string | null
   note: string
   closed: boolean
+  logo_url?: string | null
 }
 export interface LoanPayment {
   id: string

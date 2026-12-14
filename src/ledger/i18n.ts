@@ -435,6 +435,11 @@ const EN: Record<string, string> = {
   "{n} rekod": "{n} transactions",
   "{n} tapisan aktif": "{n} filters on",
   "{p}% daripada {a}": "{p}% of {a}",
+  "Ikut {acc}": "Follows {acc}",
+  "Ikut baki akaun. Untuk tambah, rekod transfer ke akaun tu.": "Follows the account balance. To add, record a transfer into that account.",
+  "Ikut baki akaun (pilihan)": "Follow an account balance (optional)",
+  "Tekan gambar untuk tukar.": "Tap the image to change it.",
+  "Tambah logo (contoh SPayLater, Perodua, MARA).": "Add a logo (e.g. SPayLater, Perodua, MARA).",
 }
 
 /** English category names (DB stores BM names). */
