@@ -505,6 +505,8 @@ const EN: Record<string, string> = {
   "dah ada": "already in",
   "{n} transaksi dimasukkan ke {acc}.": "{n} transactions added to {acc}.",
   "{n} transaksi · {m} baru · {e} dah ada": "{n} transactions · {m} new · {e} already in",
+  "Upload logo": "Upload logo",
+  "Tekan ikon kamera untuk upload logo sendiri (screenshot atau gambar). Ia dipotong segi empat dan disimpan dengan akaun ni.": "Tap the camera to upload your own logo (screenshot or photo). It is cropped square and saved with this account.",
 }
 
 /** English category names (DB stores BM names). */

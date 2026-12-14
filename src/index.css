@@ -2031,3 +2031,9 @@ a.row:active {
   max-height: 100%;
   border-radius: 12px;
 }
+
+.logo-opt--upload {
+  border: 1px dashed rgba(255, 255, 255, 0.25);
+  color: var(--muted);
+  cursor: pointer;
+}

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Icon } from './icons'
 import { t } from './i18n'
 
 // Logo files are supplied by the user in public/logos/<slug>.png (see public/logos/README.txt).
@@ -74,10 +75,47 @@ export function LogoTile({ src, name, color, size = 44 }: { src?: string | null;
   )
 }
 
+/** Square-crop a photo/screenshot of a logo to 256×256 (centre), as a small data URL saved on the account. */
+async function logoFromFile(file: File): Promise<string> {
+  const url = URL.createObjectURL(file)
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image()
+      el.onload = () => resolve(el)
+      el.onerror = () => reject(new Error('image'))
+      el.src = url
+    })
+    const side = Math.min(img.naturalWidth, img.naturalHeight)
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 256
+    const ctx = canvas.getContext('2d')!
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, 256, 256)
+    ctx.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, 256, 256)
+    return canvas.toDataURL('image/jpeg', 0.88)
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
 export function BankPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const uploaded = value.startsWith('data:')
   return (
     <div>
       <div className="logo-row">
+        <label className={`logo-opt logo-opt--upload${uploaded ? ' on' : ''}`} title={t('Upload logo')}>
+          {uploaded ? <LogoTile src={value} name="" color="#fff" size={46} /> : <Icon name="camera" size={20} />}
+          <input
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              e.target.value = ''
+              if (file) void logoFromFile(file).then(onChange).catch(() => {})
+            }}
+          />
+        </label>
         <button type="button" className={`logo-opt logo-opt--auto${!value ? ' on' : ''}`} onClick={() => onChange('')}>
           {t('Automatik')}
         </button>
@@ -98,7 +136,7 @@ export function BankPicker({ value, onChange }: { value: string; onChange: (v: s
         })}
       </div>
       <p className="faint small" style={{ marginTop: 8 }}>
-        {t('Pilih logo untuk kad ni. Fail logo diambil dari folder')} <code>public/logos</code>.
+        {t('Tekan ikon kamera untuk upload logo sendiri (screenshot atau gambar). Ia dipotong segi empat dan disimpan dengan akaun ni.')}
       </p>
     </div>
   )
