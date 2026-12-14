@@ -47,26 +47,27 @@ interface LedgerValue {
   transfers: Transfer[]
   feed: FeedItem[]
   reviewCount: number
-  refresh: () => Promise<void>
+  refresh: () => Promise<unknown>
   accountName: (id: string | null) => string
   categoryName: (id: string | null) => string
-  saveTransaction: (data: TxInput, id?: string) => Promise<void>
-  deleteTransaction: (id: string) => Promise<void>
-  saveTransfer: (data: TransferInput, id?: string) => Promise<void>
-  deleteTransfer: (id: string) => Promise<void>
-  convertToTransfer: (tx: Transaction, otherAccountId: string) => Promise<void>
-  saveAccount: (data: AccountInput) => Promise<void>
-  saveRule: (data: RuleInput) => Promise<void>
-  deleteRule: (id: string) => Promise<void>
+  /** Returns the entry id (new or edited). */
+  saveTransaction: (data: TxInput, id?: string) => Promise<string | null>
+  deleteTransaction: (id: string) => Promise<unknown>
+  saveTransfer: (data: TransferInput, id?: string) => Promise<unknown>
+  deleteTransfer: (id: string) => Promise<unknown>
+  convertToTransfer: (tx: Transaction, otherAccountId: string) => Promise<unknown>
+  saveAccount: (data: AccountInput) => Promise<unknown>
+  saveRule: (data: RuleInput) => Promise<unknown>
+  deleteRule: (id: string) => Promise<unknown>
   trips: Trip[]
-  saveTrip: (data: TripInput) => Promise<void>
-  deleteTrip: (id: string) => Promise<void>
+  saveTrip: (data: TripInput) => Promise<unknown>
+  deleteTrip: (id: string) => Promise<unknown>
   /** All entries of one trip, any month. */
   loadTripTransactions: (tripId: string) => Promise<Transaction[]>
   /** Link (or unlink with null) existing entries to a trip. */
-  linkToTrip: (ids: string[], tripId: string | null) => Promise<void>
+  linkToTrip: (ids: string[], tripId: string | null) => Promise<unknown>
   loadLog: (limit?: number) => Promise<IngestLog[]>
-  resolveLog: (id: string, patch?: Partial<IngestLog>) => Promise<void>
+  resolveLog: (id: string, patch?: Partial<IngestLog>) => Promise<unknown>
 }
 
 const LedgerContext = createContext<LedgerValue | null>(null)
@@ -158,27 +159,30 @@ export function LedgerProvider({ children }: { children: ReactNode }) {
   )
 
   const run = useCallback(
-    async (fn: () => Promise<unknown>) => {
+    async <T,>(fn: () => Promise<T>): Promise<T> => {
       setError(null)
+      let out: T
       try {
-        await fn()
+        out = await fn()
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e)
         setError(msg)
         throw e
       }
       await refresh()
+      return out
     },
     [refresh],
   )
 
   const saveTransaction = useCallback(
     (data: TxInput, id?: string) =>
-      run(() =>
-        id
-          ? rest(`transactions?id=eq.${id}`, { method: 'PATCH', body: json(data) })
-          : rest('transactions', { method: 'POST', body: json({ ...data, source: 'manual' }) }),
-      ),
+      run(async () => {
+        const rows = id
+          ? await rest<{ id: string }[]>(`transactions?id=eq.${id}`, { method: 'PATCH', body: json(data) })
+          : await rest<{ id: string }[]>('transactions', { method: 'POST', body: json({ ...data, source: 'manual' }) })
+        return rows?.[0]?.id ?? id ?? null
+      }),
     [run],
   )
 

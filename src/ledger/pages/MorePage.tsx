@@ -22,6 +22,7 @@ function MoreInner() {
   const items = [
     { to: '/akaun', icon: 'landmark' as IconName, tone: '#4f9dff', title: t('Akaun'), meta: t('{n} akaun · baki & notification app', { n: accounts.filter((a) => !a.archived).length }) },
     { to: '/semak', icon: 'bell' as IconName, tone: '#ffb340', title: t('Semak notification'), meta: t('Yang tak pasti & log terkini'), badge: reviewCount },
+    { to: '/import', icon: 'file' as IconName, tone: '#64d2ff', title: t('Import penyata'), meta: t('PDF / gambar / CSV bank, AI cari yang terlepas') },
     { to: '/insights', icon: 'trend' as IconName, tone: '#bf5af2', title: t('Laporan'), meta: t('Trend bulanan & net worth') },
     { to: '/driver', icon: 'steering' as IconName, tone: '#ff9f0a', title: 'Driver', meta: t('Pendapatan Grab & Bolt, minyak, tol') },
     { to: '/travel', icon: 'plane' as IconName, tone: '#5ac8fa', title: t('Travel'), meta: t('Trip, bajet & mata wang asing') },

@@ -163,6 +163,7 @@ async function shapeTx(rows: Row[]) {
       note: t.note,
       source: t.source,
       excluded: t.exclude_from_reports,
+      ...(t.payment_method ? { payment_method: t.payment_method } : {}),
       ...(t.refund_of ? { refund_of: t.refund_of } : {}),
       trip_id: t.trip_id ?? null,
       ...(t.original_currency ? { original_currency: t.original_currency, original_amount: Number(t.original_amount) } : {}),
@@ -268,6 +269,7 @@ const TOOLS = [
         trip_id: { type: 'string' },
         exclude_from_reports: { type: 'boolean' },
         refund_of: { type: 'string', description: 'for income that refunds an earlier expense: that expense id (counted off spending, not as income)' },
+        payment_method: { type: 'string', enum: ['cash', 'qr', 'card', 'transfer'] },
         allow_duplicate: { type: 'boolean', description: 'only after the user confirms a flagged duplicate' },
       },
     },
@@ -358,6 +360,11 @@ const TOOLS = [
     description: 'Goals page: monthly budgets (limit, spent this month, left), bills & subscriptions (due day, paid this month), savings goals (target, saved), loans & BNPL (owed, instalments, next due) and who owes who.',
     inputSchema: { type: 'object', properties: {} },
     annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'adjust_balance',
+    description: "Set an account to the balance the user sees in their bank app: adds one adjustment entry for the difference, kept out of reports. Prefer finding the missing entries first; ask before using this.",
+    inputSchema: { type: 'object', required: ['account', 'actual_balance'], properties: { account: { type: 'string' }, actual_balance: { type: 'number' } } },
   },
   {
     name: 'pay_bill',
@@ -558,6 +565,7 @@ async function callTool(name: string, a: Row): Promise<unknown> {
           source: 'ai',
           ...(typeof a.trip_id === 'string' && a.trip_id ? { trip_id: a.trip_id } : {}),
           ...(a.type === 'income' && typeof a.refund_of === 'string' && a.refund_of ? { refund_of: a.refund_of } : {}),
+          ...(['cash', 'qr', 'card', 'transfer'].includes(String(a.payment_method)) ? { payment_method: a.payment_method } : {}),
         }),
       })
       const bal = await balances()
@@ -693,6 +701,20 @@ async function callTool(name: string, a: Row): Promise<unknown> {
         })),
         who_owes_who: ious.map((r) => ({ person: pn.get(String(r.person_id)), direction: r.direction, left: Number(r.amount_left), description: r.description, date: r.occurred_on })),
       }
+    }
+
+    case 'adjust_balance': {
+      const acc = await resolveAccount(a.account)
+      const actual = Number(a.actual_balance)
+      if (!Number.isFinite(actual)) throw new Error('actual_balance is required')
+      const before = r2((await balances()).get(acc.id) ?? 0)
+      const diff = r2(actual - before)
+      if (!diff) return { account: acc.name, balance: before, adjusted: 0 }
+      await db('transactions', {
+        method: 'POST',
+        body: JSON.stringify({ user_id: USER_ID, type: diff > 0 ? 'income' : 'expense', amount: Math.abs(diff), account_id: acc.id, category_id: 'other', note: 'Pelarasan baki', occurred_at: new Date().toISOString(), exclude_from_reports: true, source: 'ai' }),
+      })
+      return { account: acc.name, before, after: actual, adjusted: diff }
     }
 
     case 'pay_bill':

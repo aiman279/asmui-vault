@@ -52,7 +52,10 @@ export interface Transaction {
   original_amount?: number | null
   /** This income pays back that expense (a refund): counted off spending, not as income. */
   refund_of?: string | null
+  payment_method?: PaymentMethod | null
 }
+
+export type PaymentMethod = 'cash' | 'qr' | 'card' | 'transfer'
 
 export interface Trip {
   id: string

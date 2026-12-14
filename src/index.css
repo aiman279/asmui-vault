@@ -962,7 +962,8 @@ a.row:active {
   position: absolute;
   inset: 0;
   transform-origin: right center;
-  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), filter 0.45s, opacity 0.45s;
+  /* Slow, soft settle (iOS-like): long ease-out so the card glides into place. */
+  transition: transform 0.75s cubic-bezier(0.16, 1, 0.3, 1), filter 0.75s ease, opacity 0.6s ease;
   will-change: transform;
   border-radius: 24px;
   padding: 20px;
@@ -1977,4 +1978,56 @@ a.row:active {
 .nw-row {
   font-size: 0.9rem;
   color: var(--muted);
+}
+
+.imp-row {
+  align-items: center;
+}
+.imp-row--old {
+  opacity: 0.55;
+}
+.imp-tag {
+  font-size: 0.7rem;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--card-2);
+  color: var(--muted);
+}
+.imp-cat {
+  font-size: 0.75rem;
+  padding: 1px 4px;
+  border-radius: 6px;
+  border: 0;
+  background: var(--card-2);
+  color: var(--muted);
+  max-width: 130px;
+}
+
+.receipt-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.receipt-thumb {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  border: 0;
+  background-size: cover;
+  background-position: center;
+  flex: none;
+}
+.receipt-view {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(0, 0, 0, 0.9);
+  display: grid;
+  place-items: center;
+  padding: calc(var(--safe-t) + 20px) 16px calc(var(--safe-b) + 20px);
+}
+.receipt-view img {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 12px;
 }

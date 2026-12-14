@@ -12,6 +12,7 @@ import type { AccountBalance } from '../types'
 import { ErrorBanner, LedgerGate, money } from '../ui'
 import { useLedger } from '../useLedger'
 import { lang, t } from '../i18n'
+import { ReconcileSheet } from '../Reconcile'
 import { billDue, loanNextDue, useGoals } from '../goals'
 import { nowParts } from '../time'
 
@@ -100,6 +101,7 @@ function HomeInner() {
     }
   })
   const [index, setIndex] = useState(0)
+  const [fixing, setFixing] = useState<string | null>(null)
   const [drag, setDrag] = useState(0)
   const [dragging, setDragging] = useState(false)
   const gesture = useRef<{ x: number; y: number; t: number; axis: 'x' | 'y' | null } | null>(null)
@@ -169,7 +171,8 @@ function HomeInner() {
     }
     if (g.axis !== 'x') return
     const atEdge = (index === 0 && dx > 0) || (index === last && dx < 0)
-    setDrag(atEdge ? dx * 0.25 : dx)
+    // The card follows the finger a little slower than the finger moves, which reads calmer.
+    setDrag(atEdge ? dx * 0.2 : dx * 0.85)
   }
   function onPointerUp(e: React.PointerEvent) {
     const g = gesture.current
@@ -177,9 +180,11 @@ function HomeInner() {
     if (!g || g.axis !== 'x') return
     const dx = e.clientX - g.x
     const velocity = dx / Math.max(1, performance.now() - g.t) // px per ms
-    const threshold = width() * 0.25
-    if ((dx < -threshold || velocity < -0.45) && index < last) setIndex(index + 1)
-    else if ((dx > threshold || velocity > 0.45) && index > 0) setIndex(index - 1)
+    // Deliberate swipes only: drag past ~35% of the card, or a clear flick that also travelled 60px.
+    const threshold = width() * 0.35
+    const flick = Math.abs(dx) > 60 && Math.abs(velocity) > 0.9
+    if ((dx < -threshold || (flick && dx < 0)) && index < last) setIndex(index + 1)
+    else if ((dx > threshold || (flick && dx > 0)) && index > 0) setIndex(index - 1)
     setDragging(false)
     setDrag(0)
   }
@@ -321,7 +326,14 @@ function HomeInner() {
                   </button>
                 ) : null}
               </div>
-              <div className={`acard__bal${b.balance < 0 ? ' neg' : ''}`}>
+              <div
+                className={`acard__bal${b.balance < 0 ? ' neg' : ''}`}
+                onClick={(e) => {
+                  if (!front || dragging) return
+                  e.stopPropagation()
+                  setFixing(b.id)
+                }}
+              >
                 <small>{b.balance < 0 ? '−RM' : 'RM'}</small>
                 {hidden ? (
                   '••••'
@@ -393,6 +405,7 @@ function HomeInner() {
           <div className="empty">{t('Belum ada transaksi bulan ni.')}</div>
         )}
       </div>
+      {fixing ? <ReconcileSheet accountId={fixing} onClose={() => setFixing(null)} /> : null}
     </div>
   )
 }

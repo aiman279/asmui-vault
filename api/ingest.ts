@@ -314,6 +314,15 @@ export async function POST(request: Request): Promise<Response> {
         occurred_at: occurredAt,
         source: 'auto',
         raw: parsed.text,
+        payment_method: isWallet
+          ? 'card'
+          : /duitnow|transfer|ibg|instant/i.test(parsed.text)
+            ? 'transfer'
+            : /\bqr\b|scan|merchant/i.test(parsed.text)
+              ? 'qr'
+              : /\bcard\b|kad|debit|visa|mastercard/i.test(parsed.text)
+                ? 'card'
+                : null,
       }),
     })
     if (commitment) await markPaid(commitment, parsed.amount, occurredAt, tx.id).catch(() => {})

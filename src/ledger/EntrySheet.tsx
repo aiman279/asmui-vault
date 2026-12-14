@@ -2,11 +2,11 @@ import { createContext, useContext, useEffect, useMemo, useState, type FormEvent
 import { Icon } from './icons'
 import { catMeta } from './meta'
 import { localParts, nowParts, toIso } from './time'
-import type { Transaction, Transfer, TxType } from './types'
+import type { PaymentMethod, Transaction, Transfer, TxType } from './types'
 import { Sheet } from './ui'
 import { useLedger } from './useLedger'
 import { catLabel, t } from './i18n'
-import { scanReceipt, type ScanResult } from './scan'
+import { scanReceipt, shrink, type ScanResult } from './scan'
 import { rest } from '../lib/sb'
 import { money } from './ui'
 
@@ -60,6 +60,7 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
         sub: t.subcategory_id ?? '',
         note: t.note,
         exclude: t.exclude_from_reports,
+        pay: (t.payment_method ?? '') as PaymentMethod | '',
         trip: t.trip_id ?? '',
         fx: t.original_amount != null ? String(t.original_amount) : '',
         refund: t.refund_of ?? '',
@@ -77,6 +78,7 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
         sub: '',
         note: t.note,
         exclude: false,
+        pay: '' as PaymentMethod | '',
         trip: '',
         fx: '',
         refund: '',
@@ -93,6 +95,7 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
       sub: '',
       note: target.note ?? '',
       exclude: false,
+      pay: '' as PaymentMethod | '',
       trip: target.tripId ?? (kind === 'expense' ? (ongoing?.id ?? '') : ''),
       fx: '',
       refund: '',
@@ -105,6 +108,8 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
   const [convertTo, setConvertTo] = useState('')
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((p) => ({ ...p, [k]: v }))
   const [scanning, setScanning] = useState(false)
+  // undefined = untouched, '' = removed, data URL = new photo
+  const [receipt, setReceipt] = useState<string | undefined>(undefined)
   const [scanMsg, setScanMsg] = useState('')
 
   function applyScan(r: ScanResult) {
@@ -121,6 +126,7 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
       sub,
       note: note || p.note,
       account: cash?.id ?? p.account,
+      pay: r.payment === 'cash' ? 'cash' : r.payment === 'card' ? 'card' : r.payment === 'ewallet' ? 'qr' : p.pay,
       date: r.date && /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r.date : p.date,
       time: r.time && /^\d{2}:\d{2}$/.test(r.time) ? r.time : p.time,
     }))
@@ -131,6 +137,7 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
     setScanning(true)
     setScanMsg('')
     try {
+      void shrink(file, 1000, 0.6).then((b) => setReceipt(`data:image/jpeg;base64,${b}`)).catch(() => {})
       applyScan(await scanReceipt(file))
     } catch (err) {
       setScanMsg((err as Error).message)
@@ -178,7 +185,7 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
           target.mode === 'edit-transfer' ? target.transfer.id : undefined,
         )
       } else {
-        await saveTransaction(
+        const savedId = await saveTransaction(
           {
             type: f.kind as TxType,
             amount,
@@ -188,6 +195,7 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
             note: f.note.trim(),
             occurred_at,
             exclude_from_reports: f.exclude,
+            payment_method: f.pay || (active.find((a) => a.id === f.account)?.type === 'cash' ? 'cash' : null),
             trip_id: f.trip || null,
             refund_of: f.kind === 'income' && f.refund ? f.refund : null,
             original_currency: trip && trip.currency !== 'MYR' && f.fx ? trip.currency : null,
@@ -195,6 +203,16 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
           },
           target.mode === 'edit-tx' ? target.tx.id : undefined,
         )
+        // Keep the receipt photo with the entry (stored apart so lists stay light).
+        if (savedId && receipt !== undefined) {
+          if (receipt)
+            await rest('receipts?on_conflict=transaction_id', {
+              method: 'POST',
+              headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+              body: JSON.stringify({ transaction_id: savedId, image: receipt }),
+            }).catch(() => {})
+          else await rest(`receipts?transaction_id=eq.${savedId}`, { method: 'DELETE' }).catch(() => {})
+        }
       }
       onClose()
     } catch {
@@ -394,6 +412,31 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
         </div>
 
         {!isTransfer ? (
+          <div className="chips">
+            {(
+              [
+                ['cash', t('Tunai')],
+                ['qr', 'QR'],
+                ['card', t('Kad')],
+                ['transfer', 'Transfer'],
+              ] as [PaymentMethod, string][]
+            ).map(([k, label]) => (
+              <button key={k} type="button" className={`chip${f.pay === k ? ' on' : ''}`} onClick={() => set('pay', f.pay === k ? '' : k)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        ) : null}
+
+        {!isTransfer ? (
+          <ReceiptRow
+            txId={target.mode === 'edit-tx' ? target.tx.id : null}
+            value={receipt}
+            onChange={setReceipt}
+          />
+        ) : null}
+
+        {!isTransfer ? (
           <label className="check">
             <input type="checkbox" checked={f.exclude} onChange={(e) => set('exclude', e.target.checked)} />
             {t('Jangan kira dalam laporan')}
@@ -509,6 +552,54 @@ function RefundPicker({ value, onPick }: { value: string; onPick: (tx: Transacti
               <span className="row__right out">−{money(x.amount)}</span>
             </button>
           ))}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+/** Receipt photo for an entry: shows the saved one (loaded on demand) or the one just taken. */
+function ReceiptRow({ txId, value, onChange }: { txId: string | null; value: string | undefined; onChange: (v: string | undefined) => void }) {
+  const [saved, setSaved] = useState<string | null | undefined>(txId ? undefined : null)
+  const [view, setView] = useState(false)
+  useEffect(() => {
+    if (!txId) return
+    void rest<{ image: string }[]>(`receipts?select=image&transaction_id=eq.${txId}`)
+      .then((r) => setSaved(r[0]?.image ?? null))
+      .catch(() => setSaved(null))
+  }, [txId])
+  const shown = value === undefined ? saved : value || null
+
+  return (
+    <div className="receipt-row">
+      {shown ? (
+        <>
+          <button type="button" className="receipt-thumb" style={{ backgroundImage: `url(${shown})` }} onClick={() => setView(true)} aria-label={t('Lihat resit')} />
+          <span className="small muted" style={{ flex: 1 }}>
+            {t('Resit disimpan')}
+          </span>
+          <button type="button" className="link small" onClick={() => onChange('')}>
+            {t('Buang')}
+          </button>
+        </>
+      ) : (
+        <label className="link small" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+          <Icon name="receipt" size={15} /> {saved === undefined ? '…' : t('Lampirkan gambar resit')}
+          <input
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              e.target.value = ''
+              if (file) void shrink(file, 1000, 0.6).then((b) => onChange(`data:image/jpeg;base64,${b}`))
+            }}
+          />
+        </label>
+      )}
+      {view && shown ? (
+        <div className="receipt-view" onClick={() => setView(false)}>
+          <img src={shown} alt={t('Resit')} />
         </div>
       ) : null}
     </div>

@@ -17,9 +17,10 @@ export interface TxFilter {
   categories: string[]
   accounts: string[] // '' = needs account
   other: Other[]
+  payments?: string[]
 }
 
-export const EMPTY_FILTER: TxFilter = { sort: 'newest', kinds: [], min: '', max: '', categories: [], accounts: [], other: [] }
+export const EMPTY_FILTER: TxFilter = { sort: 'newest', kinds: [], min: '', max: '', categories: [], accounts: [], other: [], payments: [] }
 
 const SAVED_KEY = 'sidecash-saved-filters'
 
@@ -50,6 +51,7 @@ export function activeCount(f: TxFilter): number {
     (f.categories.length ? 1 : 0) +
     (f.accounts.length ? 1 : 0) +
     (f.other.length ? 1 : 0) +
+    (f.payments?.length ? 1 : 0) +
     (f.sort !== 'newest' ? 1 : 0)
   )
 }
@@ -67,6 +69,7 @@ export function applyFilter(items: FeedItem[], f: TxFilter, categoryName: (id: s
       if (f.kinds.length && !f.kinds.includes(x.type)) return false
       if (f.categories.length && !f.categories.includes(x.category_id) && !(x.subcategory_id && f.categories.includes(x.subcategory_id))) return false
       if (f.accounts.length && !f.accounts.includes(x.account_id ?? '')) return false
+      if (f.payments?.length && !f.payments.includes(x.payment_method ?? '')) return false
       if (f.other.length) {
         const ok =
           (f.other.includes('auto') && x.source === 'auto') ||
@@ -80,6 +83,7 @@ export function applyFilter(items: FeedItem[], f: TxFilter, categoryName: (id: s
     const x = item.transfer
     if (f.kinds.length && !f.kinds.includes('transfer')) return false
     if (f.categories.length) return false
+    if (f.payments?.length && !f.payments.includes('transfer')) return false
     if (f.accounts.length && !f.accounts.includes(x.from_account_id) && !f.accounts.includes(x.to_account_id)) return false
     if (f.other.length && !(f.other.includes('auto') && x.source === 'auto') && !(f.other.includes('manual') && x.source !== 'auto')) return false
     return true
@@ -224,6 +228,20 @@ export function FilterSheet({
             <CheckRow icon="trend" label={t('Masuk')} on={f.kinds.includes('income')} onClick={() => set('kinds', toggle(f.kinds, 'income'))} />
             <CheckRow icon="bag" label={t('Keluar')} on={f.kinds.includes('expense')} onClick={() => set('kinds', toggle(f.kinds, 'expense'))} />
             <CheckRow icon="transfer" label="Transfer" on={f.kinds.includes('transfer')} onClick={() => set('kinds', toggle(f.kinds, 'transfer'))} />
+          </div>
+
+          <span className="section-title">{t('Cara bayar')}</span>
+          <div className="card card--flush">
+            {(
+              [
+                ['cash', 'cash', t('Tunai')],
+                ['qr', 'zap', 'QR'],
+                ['card', 'card', t('Kad')],
+                ['transfer', 'transfer', 'Transfer'],
+              ] as [string, IconName, string][]
+            ).map(([k, icon, label]) => (
+              <CheckRow key={k} icon={icon} label={label} on={(f.payments ?? []).includes(k)} onClick={() => set('payments', toggle(f.payments ?? [], k))} />
+            ))}
           </div>
 
           <span className="section-title">{t('Amaun')}</span>

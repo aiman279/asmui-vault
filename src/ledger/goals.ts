@@ -90,6 +90,7 @@ interface Data {
   billPayments: BillPayment[]
   people: Person[]
   ious: Iou[]
+  /** This month's spending lines; refunds come in with a negative amount. */
   monthSpend: { category_id: string; subcategory_id: string | null; amount: number }[]
 }
 
@@ -167,10 +168,10 @@ export function useGoals() {
         rest<BillPayment[]>(`bill_payments?select=id,bill_id,month,amount&month=eq.${month}`),
         rest<Person[]>('people?select=*&order=name.asc'),
         rest<Iou[]>('ious?select=*&order=occurred_on.asc'),
-        rest<Data['monthSpend']>(
-          `transactions?select=category_id,subcategory_id,amount&type=eq.expense&exclude_from_reports=eq.false` +
+        rest<(Data['monthSpend'][number] & { type: string })[]>(
+          `transactions?select=type,category_id,subcategory_id,amount&exclude_from_reports=eq.false&or=(type.eq.expense,refund_of.not.is.null)` +
             `&occurred_at=gte.${encodeURIComponent(from)}&occurred_at=lt.${encodeURIComponent(to)}`,
-        ),
+        ).then((r) => r.map((x) => ({ ...x, amount: x.type === 'income' ? -Number(x.amount) : Number(x.amount) }))),
       ])
       setData({
         budgets: num(budgets, ['amount']),

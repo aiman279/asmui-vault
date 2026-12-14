@@ -6,6 +6,7 @@ import type { Account, AccountType } from '../types'
 import { ErrorBanner, LedgerGate, money, Sheet, Top } from '../ui'
 import { useLedger } from '../useLedger'
 import { t } from '../i18n'
+import { ReconcileSheet } from '../Reconcile'
 
 const TYPE_LABEL: Record<AccountType, string> = {
   bank: 'Bank',
@@ -26,6 +27,7 @@ export function AccountsPage() {
 function AccountsInner() {
   const { accounts, balances } = useLedger()
   const [editing, setEditing] = useState<Account | 'new' | null>(null)
+  const [fixing, setFixing] = useState<string | null>(null)
   const bal = (id: string) => balances.find((b) => b.id === id)?.balance ?? 0
   const total = balances.filter((b) => !b.archived && b.in_total !== false).reduce((s, b) => s + b.balance, 0)
 
@@ -72,12 +74,13 @@ function AccountsInner() {
           <span>{money(total)}</span>
         </div>
       </div>
-      {editing ? <AccountSheet account={editing === 'new' ? null : editing} onClose={() => setEditing(null)} /> : null}
+      {editing ? <AccountSheet account={editing === 'new' ? null : editing} onClose={() => setEditing(null)} onReconcile={(id) => { setEditing(null); setFixing(id) }} /> : null}
+      {fixing ? <ReconcileSheet accountId={fixing} onClose={() => setFixing(null)} /> : null}
     </div>
   )
 }
 
-function AccountSheet({ account, onClose }: { account: Account | null; onClose: () => void }) {
+function AccountSheet({ account, onClose, onReconcile }: { account: Account | null; onClose: () => void; onReconcile: (id: string) => void }) {
   const { saveAccount, accounts } = useLedger()
   const [name, setName] = useState(account?.name ?? '')
   const [type, setType] = useState<AccountType>(account?.type ?? 'bank')
@@ -116,6 +119,11 @@ function AccountSheet({ account, onClose }: { account: Account | null; onClose: 
   return (
     <Sheet title={account ? account.name : t('Akaun baru')} onClose={onClose}>
       <form className="stack" onSubmit={submit}>
+        {account ? (
+          <button type="button" className="btn btn--block" onClick={() => onReconcile(account.id)}>
+            {t('Baki tak sama dengan bank? Betulkan baki')}
+          </button>
+        ) : null}
         <label className="field">
           {t('Nama')}
           <input value={name} onChange={(e) => setName(e.target.value)} required />
