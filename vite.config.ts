@@ -12,7 +12,7 @@ export default defineConfig({
         name: 'Sidecash',
         short_name: 'Sidecash',
         description:
-          'Gaji, Bolt & Grab, belanja dan akaun — semua dalam satu tempat',
+          'Salary, Bolt & Grab, spending and accounts in one place',
         theme_color: '#000000',
         background_color: '#000000',
         display: 'standalone',
@@ -41,6 +41,8 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
         navigateFallbackDenylist: [/^\/api\//],
+        // Push notification handlers (bill reminders).
+        importScripts: ['push-sw.js'],
       },
     }),
   ],

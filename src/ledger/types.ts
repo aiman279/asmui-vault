@@ -50,6 +50,8 @@ export interface Transaction {
   trip_id?: string | null
   original_currency?: string | null
   original_amount?: number | null
+  /** This income pays back that expense (a refund): counted off spending, not as income. */
+  refund_of?: string | null
 }
 
 export interface Trip {

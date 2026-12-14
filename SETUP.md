@@ -100,3 +100,10 @@ Teks asal setiap notification disimpan (`raw`) — kalau parser salah baca forma
 3. Tools: get_accounts, list_categories, find_transactions, find_transfers, get_spending_summary,
    add_transaction, update_transaction, delete_transaction, add_transfer, delete_transfer,
    convert_to_transfer, get_trips, get_review_queue, resolve_review.
+
+## Peringatan bil (push notification)
+
+1. Jalankan `supabase/migration_007_push_refund.sql`.
+2. `node scripts/vapid-keys.mjs` → letak `VAPID_PUBLIC_KEY` dan `VAPID_PRIVATE_KEY` dalam Vercel (Production) → deploy.
+3. Buka Sidecash dari icon Home Screen → More → Bill reminders → Allow.
+4. Cron `/api/cron` jalan setiap hari 9 pagi (MYT): rekod berulang + notification bil/ansuran yang due dalam 3 hari.

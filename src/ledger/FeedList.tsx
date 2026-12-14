@@ -45,6 +45,7 @@ export function FeedRow({ item }: { item: FeedItem }) {
           {t.original_currency && t.original_amount != null ? ` · ${t.original_currency} ${Number(t.original_amount).toLocaleString('en-MY')}` : ''}
           {t.source === 'auto' ? ' · auto' : ''}
           {t.exclude_from_reports ? ` · ${tr('tak dikira')}` : ''}
+          {t.refund_of ? ` · ${tr('refund')}` : ''}
         </span>
       </span>
       <span className={`row__right ${t.type === 'income' ? 'in' : 'out'}`}>

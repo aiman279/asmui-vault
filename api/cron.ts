@@ -1,5 +1,9 @@
-// GET /api/cron — run daily by Vercel Cron (see vercel.json). Posts due recurring entries (e.g. caruman KWSP).
-// Env: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, CRON_SECRET (Vercel sends it as "Authorization: Bearer <CRON_SECRET>").
+// GET /api/cron — run daily at 9am Malaysia time by Vercel Cron (see vercel.json).
+// 1) Posts due recurring entries (e.g. caruman KWSP).  2) Sends a push reminder for bills / instalments due soon.
+// Env: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, CRON_SECRET (Vercel sends it as "Authorization: Bearer <CRON_SECRET>"),
+//      VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY (optional VAPID_SUBJECT) for push.
+import { addDays, dueSoon } from './_lib/due.js'
+import { sendPush } from './_lib/webpush.js'
 
 const SUPABASE_URL = (process.env.SUPABASE_URL ?? '').replace(/\/$/, '')
 const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY ?? ''
@@ -33,6 +37,60 @@ async function db<T = unknown>(path: string, init: RequestInit = {}): Promise<T>
   const text = await res.text()
   if (!res.ok) throw new Error(`Supabase ${res.status}: ${text.slice(0, 300)}`)
   return (text ? JSON.parse(text) : null) as T
+}
+
+const VAPID_PUBLIC = process.env.VAPID_PUBLIC_KEY ?? ''
+const VAPID_PRIVATE = process.env.VAPID_PRIVATE_KEY ?? ''
+const VAPID_SUBJECT = process.env.VAPID_SUBJECT || 'mailto:sidecash@example.com'
+const REMIND_DAYS = 3
+
+function fmtDay(d: string, today: string): string {
+  if (d < today) return 'Lewat'
+  if (d === today) return 'Hari ni'
+  if (d === addDays(today, 1)) return 'Esok'
+  return new Date(`${d}T00:00:00Z`).toLocaleDateString('ms-MY', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+}
+
+async function remind(today: string): Promise<{ users: number; sent: number; items: number }> {
+  if (!VAPID_PUBLIC || !VAPID_PRIVATE) return { users: 0, sent: 0, items: 0 }
+  const subs = await db<{ id: string; user_id: string; endpoint: string; p256dh: string; auth: string }[]>(
+    'push_subscriptions?select=id,user_id,endpoint,p256dh,auth',
+  ).catch(() => [])
+  const month = today.slice(0, 7)
+  let sent = 0
+  let items = 0
+  const users = [...new Set(subs.map((s) => s.user_id))]
+  for (const uid of users) {
+    const [bills, billPays, loans, loanPays] = await Promise.all([
+      db<Record<string, unknown>[]>(`bills?user_id=eq.${uid}&active=eq.true&select=*`).catch(() => []),
+      db<{ bill_id: string }[]>(`bill_payments?user_id=eq.${uid}&month=eq.${month}&select=bill_id`).catch(() => []),
+      db<Record<string, unknown>[]>(`loans?user_id=eq.${uid}&closed=eq.false&select=*`).catch(() => []),
+      db<{ loan_id: string }[]>(`loan_payments?user_id=eq.${uid}&month=eq.${month}&select=loan_id`).catch(() => []),
+    ])
+    const due = dueSoon(today, REMIND_DAYS, bills, new Set(billPays.map((p) => p.bill_id)), loans, new Set(loanPays.map((p) => p.loan_id)))
+    if (!due.length) continue
+    items += due.length
+    const total = due.reduce((s, d) => s + (d.amount ?? 0), 0)
+    const body = due
+      .map((d) => `${fmtDay(d.due, today)}: ${d.name}${d.amount != null ? ` RM${d.amount.toFixed(2)}` : ''}`)
+      .join(' · ')
+    const message = {
+      title: due.length === 1 ? `Bil due: ${due[0].name}` : `${due.length} bil due · RM${total.toFixed(2)}`,
+      body,
+      url: '/goals',
+      tag: `due-${today}`,
+    }
+    for (const s of subs.filter((x) => x.user_id === uid)) {
+      try {
+        const status = await sendPush(s, message, { publicKey: VAPID_PUBLIC, privateKey: VAPID_PRIVATE, subject: VAPID_SUBJECT })
+        if (status === 404 || status === 410) await db(`push_subscriptions?id=eq.${s.id}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } })
+        else if (status < 300) sent++
+      } catch {
+        /* one bad subscription should not stop the rest */
+      }
+    }
+  }
+  return { users: users.length, sent, items }
 }
 
 function myt(): { month: string; day: number } {
@@ -76,5 +134,7 @@ export async function GET(request: Request): Promise<Response> {
     })
     posted.push(`${r.name} RM${Number(r.amount).toFixed(2)}`)
   }
-  return new Response(JSON.stringify({ ok: true, month, posted }), { headers: { 'Content-Type': 'application/json' } })
+  const today = `${month}-${String(day).padStart(2, '0')}`
+  const reminders = await remind(today).catch((e: Error) => ({ error: e.message }))
+  return new Response(JSON.stringify({ ok: true, month, posted, reminders }), { headers: { 'Content-Type': 'application/json' } })
 }

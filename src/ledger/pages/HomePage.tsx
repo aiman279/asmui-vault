@@ -11,7 +11,9 @@ import { monthKeyNow, monthLabel } from '../time'
 import type { AccountBalance } from '../types'
 import { ErrorBanner, LedgerGate, money } from '../ui'
 import { useLedger } from '../useLedger'
-import { t } from '../i18n'
+import { lang, t } from '../i18n'
+import { billDue, loanNextDue, useGoals } from '../goals'
+import { nowParts } from '../time'
 
 const HIDE_KEY = 'sidecash-hide-balance'
 
@@ -31,6 +33,53 @@ function accountColor(b: AccountBalance): string {
 }
 
 const TYPE_LABEL: Record<string, string> = { bank: 'Bank', ewallet: 'E-wallet', cash: t('Tunai'), credit: t('Kad kredit'), investment: t('Simpanan') }
+
+/** Bills and instalments due in the next 3 days (or overdue this month) and not yet paid. */
+function DueSoon() {
+  const g = useGoals()
+  const today = nowParts().date
+  const until = new Date(Date.parse(`${today}T00:00:00Z`) + 3 * 864e5).toISOString().slice(0, 10)
+  const month = today.slice(0, 7)
+  const items = [
+    ...g.bills
+      .filter((b) => !g.billPayments.some((p) => p.bill_id === b.id))
+      .map((b) => ({ id: b.id, name: b.name, amount: b.amount, due: billDue(b) })),
+    ...g.loans
+      .filter((l) => l.monthly_payment > 0)
+      .map((l) => {
+        const paid = g.loanPayments.some((p) => p.loan_id === l.id && p.month === month)
+        return { id: l.id, name: l.name, amount: l.monthly_payment as number | null, due: loanNextDue(l, paid) ?? '' }
+      })
+      .filter((x) => x.due && !(x.due.slice(0, 7) === month && g.loanPayments.some((p) => p.loan_id === x.id && p.month === month))),
+  ]
+    .filter((x) => x.due && x.due.slice(0, 7) <= month && x.due <= until)
+    .sort((a, b) => a.due.localeCompare(b.due))
+  if (g.error || !items.length) return null
+  const label = (d: string) =>
+    d < today
+      ? t('Lewat')
+      : d === today
+        ? t('Hari ni')
+        : d === new Date(Date.parse(`${today}T00:00:00Z`) + 864e5).toISOString().slice(0, 10)
+          ? t('Esok')
+          : new Date(`${d}T00:00:00`).toLocaleDateString(lang === 'en' ? 'en-MY' : 'ms-MY', { weekday: 'short', day: 'numeric' })
+  return (
+    <Link to="/goals" className="card due-card">
+      <div className="due-card__head">
+        <Icon name="bell" size={16} />
+        <span>{t('Due tak lama lagi')}</span>
+        <b>{money(items.reduce((s, x) => s + (x.amount ?? 0), 0))}</b>
+      </div>
+      {items.map((x) => (
+        <div key={x.id} className="due-card__row">
+          <span className={x.due < today ? 'neg' : 'muted'}>{label(x.due)}</span>
+          <span style={{ flex: 1 }}>{x.name}</span>
+          <span>{x.amount != null ? money(x.amount) : t('Berubah')}</span>
+        </div>
+      ))}
+    </Link>
+  )
+}
 
 export function HomePage() {
   return (
@@ -138,7 +187,7 @@ function HomeInner() {
   const fmt = (n: number) => (hidden ? 'RM ••••' : money(n))
   const tiles: { to: string; icon: IconName; label: string; badge?: number }[] = [
     { to: '/driver', icon: 'steering', label: 'Driver' },
-    { to: '/semak', icon: 'bell', label: t('Semak'), badge: reviewCount },
+    { to: '/insights', icon: 'trend', label: t('Laporan') },
     { to: '/akaun', icon: 'landmark', label: t('Akaun') },
     { to: '/travel', icon: 'plane', label: t('Travel') },
   ]
@@ -163,6 +212,7 @@ function HomeInner() {
       </div>
 
       <ErrorBanner />
+      <DueSoon />
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 2px' }}>
         <span className="muted">{t('Jumlah baki')}</span>

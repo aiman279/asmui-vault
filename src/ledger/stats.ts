@@ -8,7 +8,9 @@ export function monthTotals(txs: Transaction[]) {
   let expense = 0
   for (const t of txs) {
     if (t.exclude_from_reports) continue
-    if (t.type === 'income') income += t.amount
+    // A refund pays back an expense: it lowers spending instead of counting as income.
+    if (t.type === 'income' && t.refund_of) expense -= t.amount
+    else if (t.type === 'income') income += t.amount
     else expense += t.amount
   }
   return { income: round2(income), expense: round2(expense), net: round2(income - expense) }
@@ -17,10 +19,15 @@ export function monthTotals(txs: Transaction[]) {
 export function byCategory(txs: Transaction[], type: 'income' | 'expense') {
   const map = new Map<string, number>()
   for (const t of txs) {
-    if (t.exclude_from_reports || t.type !== type) continue
-    map.set(t.category_id, (map.get(t.category_id) ?? 0) + t.amount)
+    if (t.exclude_from_reports) continue
+    const refund = t.type === 'income' && !!t.refund_of
+    if (type === 'expense' ? !(t.type === 'expense' || refund) : t.type !== 'income' || refund) continue
+    map.set(t.category_id, (map.get(t.category_id) ?? 0) + (refund ? -t.amount : t.amount))
   }
-  return [...map.entries()].map(([id, amount]) => ({ id, amount: round2(amount) })).sort((a, b) => b.amount - a.amount)
+  return [...map.entries()]
+    .map(([id, amount]) => ({ id, amount: round2(amount) }))
+    .filter((x) => x.amount > 0)
+    .sort((a, b) => b.amount - a.amount)
 }
 
 export interface DriverDay {

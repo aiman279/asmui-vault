@@ -163,6 +163,7 @@ async function shapeTx(rows: Row[]) {
       note: t.note,
       source: t.source,
       excluded: t.exclude_from_reports,
+      ...(t.refund_of ? { refund_of: t.refund_of } : {}),
       trip_id: t.trip_id ?? null,
       ...(t.original_currency ? { original_currency: t.original_currency, original_amount: Number(t.original_amount) } : {}),
     }
@@ -266,6 +267,7 @@ const TOOLS = [
         time: S.time,
         trip_id: { type: 'string' },
         exclude_from_reports: { type: 'boolean' },
+        refund_of: { type: 'string', description: 'for income that refunds an earlier expense: that expense id (counted off spending, not as income)' },
         allow_duplicate: { type: 'boolean', description: 'only after the user confirms a flagged duplicate' },
       },
     },
@@ -288,6 +290,7 @@ const TOOLS = [
         time: S.time,
         trip_id: { type: 'string', description: 'empty string unlinks the trip' },
         exclude_from_reports: { type: 'boolean' },
+        refund_of: { type: 'string', description: 'expense id this income refunds; empty string clears it' },
       },
     },
   },
@@ -355,6 +358,70 @@ const TOOLS = [
     description: 'Goals page: monthly budgets (limit, spent this month, left), bills & subscriptions (due day, paid this month), savings goals (target, saved), loans & BNPL (owed, instalments, next due) and who owes who.',
     inputSchema: { type: 'object', properties: {} },
     annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'pay_bill',
+    description: 'Pay a bill or subscription from the Goals page: records the expense from an account and marks the bill paid for that month. Get the bill name from get_goals.',
+    inputSchema: {
+      type: 'object',
+      required: ['bill'],
+      properties: {
+        bill: { type: 'string', description: 'bill name or id' },
+        amount: { type: 'number', exclusiveMinimum: 0, description: 'defaults to the bill amount' },
+        account: { type: 'string', description: 'account it was paid from; defaults to the bill account' },
+        date: S.date,
+        already_recorded: { type: 'boolean', description: 'true = only mark paid, the expense entry already exists' },
+        allow_duplicate: { type: 'boolean', description: 'only after the user confirms paying a bill already marked paid this month' },
+      },
+    },
+  },
+  {
+    name: 'pay_loan',
+    description: 'Pay a loan / BNPL instalment: records the expense and marks one instalment paid (or lowers a running balance).',
+    inputSchema: {
+      type: 'object',
+      required: ['loan'],
+      properties: {
+        loan: { type: 'string', description: 'loan name or id' },
+        amount: { type: 'number', exclusiveMinimum: 0, description: 'defaults to the monthly payment' },
+        account: { type: 'string' },
+        date: S.date,
+      },
+    },
+  },
+  {
+    name: 'add_to_goal',
+    description: 'Put money into (positive) or take it out of (negative) a savings goal. Goals that follow an account balance change through transfers instead.',
+    inputSchema: { type: 'object', required: ['goal', 'amount'], properties: { goal: { type: 'string' }, amount: { type: 'number' }, note: { type: 'string' } } },
+  },
+  {
+    name: 'add_iou',
+    description: 'Record who owes who. direction owed_to_me = they owe the user; i_owe = the user owes them. Pass account only when money actually moved now (balance changes, kept out of reports).',
+    inputSchema: {
+      type: 'object',
+      required: ['person', 'direction', 'amount'],
+      properties: {
+        person: { type: 'string' },
+        direction: { type: 'string', enum: ['owed_to_me', 'i_owe'] },
+        amount: { type: 'number', exclusiveMinimum: 0 },
+        description: { type: 'string' },
+        account: { type: 'string' },
+      },
+    },
+  },
+  {
+    name: 'settle_iou',
+    description: "Settle part or all of what is open with a person (oldest first). Pass account when money moved, so the balance stays right (kept out of reports).",
+    inputSchema: {
+      type: 'object',
+      required: ['person', 'direction', 'amount'],
+      properties: {
+        person: { type: 'string' },
+        direction: { type: 'string', enum: ['owed_to_me', 'i_owe'] },
+        amount: { type: 'number', exclusiveMinimum: 0 },
+        account: { type: 'string' },
+      },
+    },
   },
 ]
 
@@ -490,6 +557,7 @@ async function callTool(name: string, a: Row): Promise<unknown> {
           exclude_from_reports: a.exclude_from_reports === true,
           source: 'ai',
           ...(typeof a.trip_id === 'string' && a.trip_id ? { trip_id: a.trip_id } : {}),
+          ...(a.type === 'income' && typeof a.refund_of === 'string' && a.refund_of ? { refund_of: a.refund_of } : {}),
         }),
       })
       const bal = await balances()
@@ -517,6 +585,7 @@ async function callTool(name: string, a: Row): Promise<unknown> {
       }
       if (typeof a.trip_id === 'string') patch.trip_id = a.trip_id || null
       if (typeof a.exclude_from_reports === 'boolean') patch.exclude_from_reports = a.exclude_from_reports
+      if (typeof a.refund_of === 'string') patch.refund_of = a.refund_of || null
       if (!Object.keys(patch).length) throw new Error('Nothing to change')
       const [row] = await db<Row[]>(`transactions?${uid()}&id=eq.${enc(a.id)}`, { method: 'PATCH', body: JSON.stringify(patch) })
       return { updated: (await shapeTx([row]))[0], before: (await shapeTx([cur]))[0] }
@@ -624,6 +693,108 @@ async function callTool(name: string, a: Row): Promise<unknown> {
         })),
         who_owes_who: ious.map((r) => ({ person: pn.get(String(r.person_id)), direction: r.direction, left: Number(r.amount_left), description: r.description, date: r.occurred_on })),
       }
+    }
+
+    case 'pay_bill':
+    case 'pay_loan': {
+      const isBill = name === 'pay_bill'
+      const ref = String((isBill ? a.bill : a.loan) ?? '').trim()
+      if (!ref) throw new Error(isBill ? 'bill is required' : 'loan is required')
+      const table = isBill ? 'bills' : 'loans'
+      const list = await db<Row[]>(`${table}?select=*&${uid()}&${isBill ? 'active=eq.true' : 'closed=eq.false'}`)
+      const item = list.find((x) => x.id === ref) ?? list.find((x) => String(x.name).toLowerCase() === ref.toLowerCase()) ?? list.find((x) => String(x.name).toLowerCase().includes(ref.toLowerCase()))
+      if (!item) throw new Error(`Not found. Options: ${list.map((x) => x.name).join(', ')}`)
+      const amount = r2(Number(a.amount ?? (isBill ? item.amount : item.monthly_payment)))
+      if (!(amount > 0)) throw new Error('amount is required (this one varies)')
+      const month = (isDate(a.date) ? a.date : todayMY()).slice(0, 7)
+      const already = await db<Row[]>(`${isBill ? 'bill_payments' : 'loan_payments'}?select=id&${uid()}&${isBill ? 'bill_id' : 'loan_id'}=eq.${item.id}&month=eq.${month}`)
+      if (already.length && !a.allow_duplicate && isBill) return { needs_confirmation: `${item.name} is already marked paid for ${month}. Ask the user before paying again.` }
+      let txId: string | null = null
+      let accountName: string | null = null
+      if (!(isBill && a.already_recorded === true)) {
+        const acc = a.account ? await resolveAccount(a.account) : item.account_id ? (await accounts()).find((x) => x.id === item.account_id) : undefined
+        accountName = acc?.name ?? null
+        const [tx] = await db<Row[]>('transactions', {
+          method: 'POST',
+          body: JSON.stringify({ user_id: USER_ID, type: 'expense', amount, account_id: acc?.id ?? null, category_id: isBill ? item.category_id : 'bnpl', note: item.name, occurred_at: toIso(a.date), source: 'ai' }),
+        })
+        txId = String(tx.id)
+      }
+      if (isBill) {
+        await db('bill_payments', { method: 'POST', body: JSON.stringify({ user_id: USER_ID, bill_id: item.id, month, amount, transaction_id: txId }) })
+        return { paid: item.name, amount, month, account: accountName, expense_recorded: Boolean(txId) }
+      }
+      await db('loan_payments', { method: 'POST', body: JSON.stringify({ user_id: USER_ID, loan_id: item.id, amount, month, transaction_id: txId }) })
+      const patch =
+        item.tenure_months != null
+          ? { paid_count: Number(item.paid_count) + 1, closed: Number(item.paid_count) + 1 >= Number(item.tenure_months) }
+          : { running_balance: r2(Math.max(0, Number(item.running_balance ?? 0) - amount)) }
+      await db(`loans?id=eq.${item.id}`, { method: 'PATCH', body: JSON.stringify(patch) })
+      const owed = item.tenure_months != null ? r2(Number(item.monthly_payment) * Math.max(0, Number(item.tenure_months) - Number(item.paid_count) - 1)) : (patch as { running_balance: number }).running_balance
+      return { paid: item.name, amount, account: accountName, owed_now: owed, ...('paid_count' in patch ? { instalments: `${patch.paid_count} of ${item.tenure_months}` } : {}) }
+    }
+
+    case 'add_to_goal': {
+      const ref = String(a.goal ?? '').trim().toLowerCase()
+      const goals = await db<Row[]>(`goals?select=*&${uid()}&closed=eq.false`)
+      const goal = goals.find((x) => x.id === a.goal) ?? goals.find((x) => String(x.name).toLowerCase().includes(ref))
+      if (!goal) throw new Error(`Goal not found. Goals: ${goals.map((x) => x.name).join(', ')}`)
+      if (goal.account_id) throw new Error(`${goal.name} follows an account balance. Record a transfer into that account instead (add_transfer).`)
+      const amount = r2(Number(a.amount))
+      if (!amount) throw new Error('amount is required')
+      await db('goal_entries', { method: 'POST', body: JSON.stringify({ user_id: USER_ID, goal_id: goal.id, amount, note: typeof a.note === 'string' ? a.note : '' }) })
+      const entries = await db<{ amount: number }[]>(`goal_entries?select=amount&${uid()}&goal_id=eq.${goal.id}`)
+      return { goal: goal.name, added: amount, saved_now: r2(entries.reduce((s2, e) => s2 + Number(e.amount), 0)), target: Number(goal.target) }
+    }
+
+    case 'add_iou':
+    case 'settle_iou': {
+      const person = String(a.person ?? '').trim()
+      if (!person) throw new Error('person is required')
+      if (a.direction !== 'owed_to_me' && a.direction !== 'i_owe') throw new Error('direction must be owed_to_me or i_owe')
+      const amount = r2(Number(a.amount))
+      if (!(amount > 0)) throw new Error('amount must be more than 0')
+      const people = await db<Row[]>(`people?select=*&${uid()}`)
+      let p = people.find((x) => String(x.name).toLowerCase() === person.toLowerCase())
+      if (name === 'settle_iou') {
+        if (!p) throw new Error(`No open records with ${person}. People: ${people.map((x) => x.name).join(', ')}`)
+        let left = amount
+        const open = await db<Row[]>(`ious?select=*&${uid()}&person_id=eq.${p.id}&direction=eq.${a.direction}&amount_left=gt.0&order=occurred_on.asc`)
+        for (const r of open) {
+          if (left <= 0) break
+          const take = Math.min(left, Number(r.amount_left))
+          left = r2(left - take)
+          await db(`ious?id=eq.${r.id}`, { method: 'PATCH', body: JSON.stringify({ amount_left: r2(Number(r.amount_left) - take) }) })
+        }
+      } else {
+        if (!p) [p] = await db<Row[]>('people', { method: 'POST', body: JSON.stringify({ user_id: USER_ID, name: person }) })
+        await db('ious', {
+          method: 'POST',
+          body: JSON.stringify({ user_id: USER_ID, person_id: p.id, direction: a.direction, amount, amount_left: amount, description: typeof a.description === 'string' ? a.description : '', occurred_on: todayMY() }),
+        })
+      }
+      if (a.account) {
+        const acc = await resolveAccount(a.account)
+        const incoming = name === 'settle_iou' ? a.direction === 'owed_to_me' : a.direction === 'i_owe'
+        await db('transactions', {
+          method: 'POST',
+          body: JSON.stringify({
+            user_id: USER_ID,
+            type: incoming ? 'income' : 'expense',
+            amount,
+            account_id: acc.id,
+            category_id: 'other',
+            note: `${name === 'settle_iou' ? (incoming ? 'Bayaran balik dari' : 'Bayar balik') : incoming ? 'Pinjam dari' : 'Pinjamkan'} ${p.name}`,
+            occurred_at: new Date().toISOString(),
+            exclude_from_reports: true,
+            source: 'ai',
+          }),
+        })
+      }
+      const all = await db<Row[]>(`ious?select=direction,amount_left&${uid()}&person_id=eq.${p.id}&amount_left=gt.0`)
+      const owes = r2(all.filter((r) => r.direction === 'owed_to_me').reduce((s2, r) => s2 + Number(r.amount_left), 0))
+      const owe = r2(all.filter((r) => r.direction === 'i_owe').reduce((s2, r) => s2 + Number(r.amount_left), 0))
+      return { person: p.name, owes_you_now: owes, you_owe_now: owe }
     }
 
     case 'get_review_queue': {

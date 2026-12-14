@@ -7,6 +7,8 @@ import { Sheet } from './ui'
 import { useLedger } from './useLedger'
 import { catLabel, t } from './i18n'
 import { scanReceipt, type ScanResult } from './scan'
+import { rest } from '../lib/sb'
+import { money } from './ui'
 
 export type EntryTarget =
   | { mode: 'new'; kind?: TxType | 'transfer'; accountId?: string; category?: string; note?: string; scanFile?: File; tripId?: string }
@@ -60,6 +62,7 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
         exclude: t.exclude_from_reports,
         trip: t.trip_id ?? '',
         fx: t.original_amount != null ? String(t.original_amount) : '',
+        refund: t.refund_of ?? '',
         ...localParts(t.occurred_at),
       }
     }
@@ -76,6 +79,7 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
         exclude: false,
         trip: '',
         fx: '',
+        refund: '',
         ...localParts(t.occurred_at),
       }
     }
@@ -91,6 +95,7 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
       exclude: false,
       trip: target.tripId ?? (kind === 'expense' ? (ongoing?.id ?? '') : ''),
       fx: '',
+      refund: '',
       ...nowParts(),
     }
   }, [target]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -151,7 +156,8 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
       return { ...p, fx: v, amount: rate && v && Number.isFinite(n) ? (Math.round(n * rate * 100) / 100).toFixed(2) : p.amount }
     })
   }
-  const mains = categories.filter((c) => !c.parent_id && (c.kind === 'both' || c.kind === f.kind))
+  // A refund keeps the expense category of what it pays back.
+  const mains = categories.filter((c) => !c.parent_id && (c.kind === 'both' || c.kind === (f.refund && f.kind === 'income' ? 'expense' : f.kind)))
   const subs = categories.filter((c) => c.parent_id === f.category)
 
   function pickKind(k: Kind) {
@@ -183,6 +189,7 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
             occurred_at,
             exclude_from_reports: f.exclude,
             trip_id: f.trip || null,
+            refund_of: f.kind === 'income' && f.refund ? f.refund : null,
             original_currency: trip && trip.currency !== 'MYR' && f.fx ? trip.currency : null,
             original_amount: trip && trip.currency !== 'MYR' && f.fx ? Math.round(Number(f.fx) * 100) / 100 : null,
           },
@@ -368,6 +375,8 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
           </div>
         ) : null}
 
+        {!isTransfer && f.kind === 'income' ? <RefundPicker value={f.refund} onPick={(x) => setF((p) => (x ? { ...p, refund: x.id, category: x.category_id, sub: x.subcategory_id ?? '', account: x.account_id ?? p.account, trip: x.trip_id ?? p.trip, note: p.note || `Refund · ${x.note}` } : { ...p, refund: '' }))} /> : null}
+
         <label className="field">
           {t('Catatan')}
           <input value={f.note} onChange={(e) => set('note', e.target.value)} placeholder={t('Nama penghantar / kedai')} />
@@ -425,5 +434,83 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
         ) : null}
       </form>
     </Sheet>
+  )
+}
+
+/** For income: mark it as a refund of an earlier expense, so it comes off spending instead of counting as income. */
+function RefundPicker({ value, onPick }: { value: string; onPick: (tx: Transaction | null) => void }) {
+  const { categoryName } = useLedger()
+  const [open, setOpen] = useState(false)
+  const [rows, setRows] = useState<Transaction[] | null>(null)
+  const [picked, setPicked] = useState<Transaction | null>(null)
+  const [q, setQ] = useState('')
+
+  useEffect(() => {
+    if (!value) {
+      setPicked(null)
+      return
+    }
+    if (picked?.id === value) return
+    void rest<Transaction[]>(`transactions?select=*&id=eq.${value}`).then((r) => setPicked(r[0] ? { ...r[0], amount: Number(r[0].amount) } : null)).catch(() => {})
+  }, [value]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!open || rows) return
+    const from = new Date(Date.now() - 120 * 864e5).toISOString()
+    void rest<Transaction[]>(`transactions?select=*&type=eq.expense&occurred_at=gte.${encodeURIComponent(from)}&order=occurred_at.desc&limit=200`)
+      .then((r) => setRows(r.map((x) => ({ ...x, amount: Number(x.amount) }))))
+      .catch(() => setRows([]))
+  }, [open, rows])
+
+  if (picked)
+    return (
+      <div className="refund-chip">
+        <Icon name="repeat" size={16} />
+        <span style={{ flex: 1, minWidth: 0 }}>
+          {t('Refund untuk')} <b>{picked.note || categoryName(picked.category_id)}</b> · {money(picked.amount)}
+        </span>
+        <button type="button" className="link" onClick={() => onPick(null)} aria-label={t('Buang')}>
+          ✕
+        </button>
+      </div>
+    )
+
+  const shown = (rows ?? []).filter((x) => !q.trim() || `${x.note} ${x.amount}`.toLowerCase().includes(q.trim().toLowerCase()))
+  return (
+    <div className="stack" style={{ gap: 8 }}>
+      <button type="button" className="chip" style={{ alignSelf: 'flex-start' }} onClick={() => setOpen(!open)}>
+        <Icon name="repeat" size={15} /> {t('Ni refund? Pilih belanja asal')}
+      </button>
+      {open ? (
+        <div className="card card--flush" style={{ maxHeight: 260, overflowY: 'auto' }}>
+          <div style={{ padding: '8px 12px' }}>
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Cari catatan atau amaun')} />
+          </div>
+          {rows === null ? <div className="empty">…</div> : null}
+          {shown.map((x) => (
+            <button
+              key={x.id}
+              type="button"
+              className="row"
+              onClick={() => {
+                setPicked(x)
+                setOpen(false)
+                onPick(x)
+              }}
+            >
+              <span className="row__main">
+                <span className="row__title" style={{ display: 'block' }}>
+                  {x.note || categoryName(x.category_id)}
+                </span>
+                <span className="row__meta" style={{ display: 'block' }}>
+                  {localParts(x.occurred_at).date} · {categoryName(x.subcategory_id ?? x.category_id)}
+                </span>
+              </span>
+              <span className="row__right out">−{money(x.amount)}</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
   )
 }

@@ -11,6 +11,7 @@ import { SetupPage } from './ledger/pages/SetupPage'
 import { TransactionsPage } from './ledger/pages/TransactionsPage'
 import { TravelPage, TripPage } from './ledger/pages/TravelPage'
 import { GoalsPage } from './ledger/pages/GoalsPage'
+import { InsightsPage } from './ledger/pages/InsightsPage'
 import { LockGate } from './ledger/lock'
 import { LedgerProvider } from './ledger/useLedger'
 
@@ -28,6 +29,7 @@ export default function App() {
               <Route path="more" element={<MorePage />} />
               <Route path="travel" element={<TravelPage />} />
               <Route path="goals" element={<GoalsPage />} />
+              <Route path="insights" element={<InsightsPage />} />
               <Route path="travel/:id" element={<TripPage />} />
               <Route path="akaun" element={<AccountsPage />} />
               <Route path="semak" element={<ReviewPage />} />

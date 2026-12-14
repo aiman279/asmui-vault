@@ -1839,3 +1839,142 @@ a.row:active {
   color: var(--muted);
   cursor: pointer;
 }
+
+.due-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: inherit;
+  border: 1px solid rgba(255, 179, 64, 0.25);
+}
+.due-card__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #ffb340;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.due-card__head span {
+  flex: 1;
+}
+.due-card__head b {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.due-card__row {
+  display: flex;
+  gap: 10px;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+.due-card__row > span:first-child {
+  width: 56px;
+  flex: none;
+}
+
+.refund-chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(48, 209, 88, 0.1);
+  color: var(--green);
+  font-size: 0.9rem;
+}
+.refund-chip b {
+  color: var(--text);
+}
+
+/* ───────── insights ───────── */
+.trend {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  height: 160px;
+  margin: 14px 0 6px;
+}
+.trend__col {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+}
+.trend__col span {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.trend__col.now span {
+  color: var(--text);
+  font-weight: 600;
+}
+.trend__bars {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 3px;
+}
+.trend__bars i {
+  display: block;
+  width: 42%;
+  max-width: 14px;
+  min-height: 2px;
+  border-radius: 4px 4px 2px 2px;
+}
+.trend__bars i.in {
+  background: var(--green);
+}
+.trend__bars i.out {
+  background: rgba(255, 255, 255, 0.85);
+}
+.cmp-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 0;
+  font-size: 0.92rem;
+  font-variant-numeric: tabular-nums;
+}
+.cmp-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+.cmp-diff {
+  width: 48px;
+  text-align: right;
+  font-size: 0.8rem;
+}
+.nw-total {
+  font-size: 2rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  margin: 4px 0 12px;
+}
+.nw-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.nw-head,
+.nw-row {
+  display: flex;
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+.nw-head {
+  font-weight: 600;
+}
+.nw-row {
+  font-size: 0.9rem;
+  color: var(--muted);
+}
