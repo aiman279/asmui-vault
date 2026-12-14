@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { BankPicker, LogoTile } from '../BankPicker'
+import { autoLogo, BankPicker, LogoTile } from '../BankPicker'
 import { Badge } from '../icons'
 import { accountMeta } from '../meta'
 import type { Account, AccountType } from '../types'
@@ -44,8 +44,8 @@ function AccountsInner() {
         <div className="list">
           {accounts.map((a) => (
             <button key={a.id} type="button" className="row" onClick={() => setEditing(a)} style={{ opacity: a.archived ? 0.5 : 1 }}>
-              {a.logo_url ? (
-                <LogoTile src={a.logo_url} name={a.name} color={accountMeta(a.type).tone} size={38} />
+              {a.logo_url || autoLogo(a.name) ? (
+                <LogoTile src={a.logo_url || autoLogo(a.name)} name={a.name} color={accountMeta(a.type).tone} size={38} />
               ) : (
                 <Badge name={accountMeta(a.type).icon} tone={accountMeta(a.type).tone} />
               )}

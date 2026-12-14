@@ -22,6 +22,18 @@ export const BANKS: { slug: string; name: string; color: string }[] = [
   { slug: 'shopeepay', name: 'ShopeePay', color: '#ee4d2d' },
 ]
 
+/** "Automatik": pick a logo from the account name (e.g. "AEON Bank" → /logos/aeon.png). */
+export function autoLogo(name: string): string | null {
+  const n = name.toLowerCase()
+  const hit = BANKS.find((b) => {
+    if (b.slug === 'maybank') return n.includes('maybank') || n.includes('mae')
+    if (b.slug === 'tng') return n.includes('tng') || n.includes('touch')
+    if (b.slug === 'kwsp') return n.includes('kwsp') || n.includes('epf')
+    return n.includes(b.slug.replace('-', ' ')) || n.includes(b.slug)
+  })
+  return hit ? logoPath(hit.slug) : null
+}
+
 export function logoPath(slug: string): string {
   return `/logos/${slug}.png`
 }
