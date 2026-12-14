@@ -33,6 +33,79 @@ const VAPID = {
 }
 const rm = (n: number) => `RM${n.toFixed(2)}`
 
+const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
+
+/**
+ * An auto-debit (e.g. Netflix on CIMB) pays a bill or a loan instalment from the Goals page:
+ * match by name in the notification, mark it paid for the month and take the bill's category.
+ */
+async function matchCommitment(
+  text: string,
+  amount: number,
+  accountId: string,
+  occurredAt: string,
+): Promise<{ kind: 'bill' | 'loan'; id: string; name: string; category_id: string } | null> {
+  const hay = squash(text)
+  const month = new Date(new Date(occurredAt).getTime() + 8 * 3600_000).toISOString().slice(0, 7)
+  const named = (name: string) => {
+    const k = squash(name)
+    return k.length >= 3 && hay.includes(k)
+  }
+  const bills = await db<{ id: string; name: string; amount: number | null; account_id: string | null; category_id: string }[]>(
+    `bills?user_id=eq.${USER_ID}&active=eq.true&select=id,name,amount,account_id,category_id`,
+  ).catch(() => [])
+  const bill = bills.find(
+    (b) =>
+      named(b.name) &&
+      (!b.account_id || b.account_id === accountId) &&
+      // Fixed-price bills: allow a price change of up to 30%.
+      (b.amount == null || Math.abs(amount - Number(b.amount)) <= Number(b.amount) * 0.3),
+  )
+  if (bill) {
+    const paid = await db<{ id: string }[]>(`bill_payments?bill_id=eq.${bill.id}&month=eq.${month}&select=id`)
+    if (paid.length) return null
+    return { kind: 'bill', id: bill.id, name: bill.name, category_id: bill.category_id }
+  }
+  const loans = await db<{ id: string; name: string; monthly_payment: number; account_id: string | null }[]>(
+    `loans?user_id=eq.${USER_ID}&closed=eq.false&select=id,name,monthly_payment,account_id`,
+  ).catch(() => [])
+  const loan = loans.find(
+    (l) => named(l.name) && (!l.account_id || l.account_id === accountId) && (!Number(l.monthly_payment) || Math.abs(amount - Number(l.monthly_payment)) <= Number(l.monthly_payment) * 0.3),
+  )
+  if (loan) {
+    const paid = await db<{ id: string }[]>(`loan_payments?loan_id=eq.${loan.id}&month=eq.${month}&select=id`)
+    if (paid.length) return null
+    return { kind: 'loan', id: loan.id, name: loan.name, category_id: 'bnpl' }
+  }
+  return null
+}
+
+async function markPaid(m: { kind: 'bill' | 'loan'; id: string }, amount: number, occurredAt: string, txId: string) {
+  const month = new Date(new Date(occurredAt).getTime() + 8 * 3600_000).toISOString().slice(0, 7)
+  if (m.kind === 'bill') {
+    await db('bill_payments', {
+      method: 'POST',
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify({ user_id: USER_ID, bill_id: m.id, month, amount, occurred_at: occurredAt, transaction_id: txId }),
+    })
+    return
+  }
+  await db('loan_payments', {
+    method: 'POST',
+    headers: { Prefer: 'return=minimal' },
+    body: JSON.stringify({ user_id: USER_ID, loan_id: m.id, amount, month, occurred_at: occurredAt, transaction_id: txId }),
+  })
+  const [l] = await db<{ tenure_months: number | null; paid_count: number; running_balance: number | null }[]>(
+    `loans?id=eq.${m.id}&select=tenure_months,paid_count,running_balance`,
+  )
+  if (!l) return
+  const patch =
+    l.tenure_months != null
+      ? { paid_count: l.paid_count + 1, closed: l.paid_count + 1 >= l.tenure_months }
+      : { running_balance: Math.max(0, Math.round((Number(l.running_balance ?? 0) - amount) * 100) / 100) }
+  await db(`loans?id=eq.${m.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(patch) })
+}
+
 /** Push a short note about this entry to the user's devices. Never blocks the ingest for long or fails it. */
 async function notify(message: { title: string; body: string; url: string; tag: string }): Promise<void> {
   if (!VAPID.publicKey || !VAPID.privateKey) return
@@ -221,7 +294,11 @@ export async function POST(request: Request): Promise<Response> {
       }
     }
 
-    // 3) Normal entry.
+    // 3) Normal entry. An expense that names a bill / loan (e.g. "NETFLIX.COM") pays it.
+    const commitment =
+      parsed.direction === 'expense' ? await matchCommitment(`${parsed.text} ${parsed.counterparty ?? ''}`, parsed.amount, account.id, occurredAt).catch(() => null) : null
+    const finalCategory = rule?.category_id ? categoryId : (commitment?.category_id ?? categoryId)
+    const finalSub = rule?.category_id ? subcategoryId : commitment ? null : subcategoryId
     const note = parsed.counterparty ?? (isWallet ? String(payload.merchant ?? 'Apple Pay') : title || app)
     const [tx] = await db<{ id: string }[]>('transactions', {
       method: 'POST',
@@ -230,8 +307,8 @@ export async function POST(request: Request): Promise<Response> {
         type: parsed.direction,
         amount: parsed.amount,
         account_id: account.id,
-        category_id: categoryId,
-        subcategory_id: subcategoryId,
+        category_id: finalCategory,
+        subcategory_id: finalSub,
         note,
         counterparty: parsed.counterparty,
         occurred_at: occurredAt,
@@ -239,15 +316,16 @@ export async function POST(request: Request): Promise<Response> {
         raw: parsed.text,
       }),
     })
+    if (commitment) await markPaid(commitment, parsed.amount, occurredAt, tx.id).catch(() => {})
     const label = parsed.direction === 'income' ? 'Masuk' : 'Keluar'
-    const [cat] = await db<{ name: string }[]>(`categories?user_id=eq.${USER_ID}&id=eq.${subcategoryId ?? categoryId}&select=name`).catch(() => [])
+    const [cat] = await db<{ name: string }[]>(`categories?user_id=eq.${USER_ID}&id=eq.${finalSub ?? finalCategory}&select=name`).catch(() => [])
     await notify({
       title: `${parsed.direction === 'income' ? 'Received' : 'Spent'} ${rm(parsed.amount)} · ${account.name}`,
-      body: `${cat?.name ?? categoryId}${note ? ` · ${note}` : ''}`,
+      body: commitment ? `${commitment.name} ✓ ${commitment.kind === 'bill' ? 'marked paid' : 'instalment paid'}` : `${cat?.name ?? finalCategory}${note ? ` · ${note}` : ''}`,
       url: '/tx',
       tag: `tx-${tx.id}`,
     })
-    return await log('saved', `${label} RM${parsed.amount.toFixed(2)} · ${account.name} · ${categoryId}`, {
+    return await log('saved', `${label} RM${parsed.amount.toFixed(2)} · ${account.name} · ${finalCategory}${commitment ? ` · ${commitment.name} dibayar` : ''}`, {
       parsed,
       transaction_id: tx.id,
     })
