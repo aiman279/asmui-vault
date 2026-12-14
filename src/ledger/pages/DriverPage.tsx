@@ -37,19 +37,19 @@ function DriverInner() {
 
       <div className="stat-grid">
         <div className="stat">
-          <div className="stat__label">🟢 Bolt</div>
+          <div className="stat__label">Bolt</div>
           <div className="stat__value in">{money(totals.bolt)}</div>
         </div>
         <div className="stat">
-          <div className="stat__label">🚕 Grab</div>
+          <div className="stat__label">Grab</div>
           <div className="stat__value in">{money(totals.grab)}</div>
         </div>
         <div className="stat">
-          <div className="stat__label">⛽ Minyak</div>
+          <div className="stat__label">Minyak</div>
           <div className="stat__value">−{money(totals.fuel)}</div>
         </div>
         <div className="stat">
-          <div className="stat__label">🛣️ Tol</div>
+          <div className="stat__label">Tol</div>
           <div className="stat__value">−{money(totals.toll)}</div>
         </div>
       </div>

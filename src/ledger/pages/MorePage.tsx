@@ -1,5 +1,8 @@
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { getSession, signOut } from '../../lib/sb'
+import { Badge, type IconName } from '../icons'
+import { lockSupported, useLock } from '../lock'
 import { LedgerGate, Top } from '../ui'
 import { useLedger } from '../useLedger'
 
@@ -14,10 +17,10 @@ export function MorePage() {
 function MoreInner() {
   const { reviewCount, accounts, rules } = useLedger()
   const items = [
-    { to: '/akaun', icon: '🏦', title: 'Akaun', meta: `${accounts.filter((a) => !a.archived).length} akaun · baki & notification app` },
-    { to: '/semak', icon: '🔔', title: 'Semak notification', meta: 'Yang tak pasti & log terkini', badge: reviewCount },
-    { to: '/peraturan', icon: '⚙️', title: 'Peraturan auto', meta: `${rules.length} peraturan kategori` },
-    { to: '/setup', icon: '📲', title: 'Setup Shortcut', meta: 'Sambung notification bank & Apple Pay' },
+    { to: '/akaun', icon: 'landmark' as IconName, tone: '#4f9dff', title: 'Akaun', meta: `${accounts.filter((a) => !a.archived).length} akaun · baki & notification app` },
+    { to: '/semak', icon: 'bell' as IconName, tone: '#ffb340', title: 'Semak notification', meta: 'Yang tak pasti & log terkini', badge: reviewCount },
+    { to: '/peraturan', icon: 'sliders' as IconName, tone: '#7d7aff', title: 'Peraturan auto', meta: `${rules.length} peraturan kategori` },
+    { to: '/setup', icon: 'link' as IconName, tone: '#32d74b', title: 'Setup Shortcut', meta: 'Sambung notification bank & Apple Pay' },
   ]
 
   return (
@@ -27,7 +30,7 @@ function MoreInner() {
         <div className="list">
           {items.map((i) => (
             <Link key={i.to} to={i.to} className="row">
-              <span className="icon">{i.icon}</span>
+              <Badge name={i.icon} tone={i.tone} />
               <span className="row__main">
                 <span className="row__title" style={{ display: 'block' }}>
                   {i.title}
@@ -43,6 +46,8 @@ function MoreInner() {
         </div>
       </div>
 
+      <FaceIdRow />
+
       <div className="card">
         <p className="small muted">Log masuk sebagai</p>
         <p style={{ marginTop: 4 }}>{getSession()?.user.email ?? '—'}</p>
@@ -54,6 +59,54 @@ function MoreInner() {
       <p className="faint small" style={{ textAlign: 'center' }}>
         Sidecash v2.0
       </p>
+    </div>
+  )
+}
+
+function FaceIdRow() {
+  const { enabled, enable, disable } = useLock()
+  const [supported, setSupported] = useState<boolean | null>(null)
+  const [msg, setMsg] = useState<string | null>(null)
+  useEffect(() => {
+    void lockSupported().then(setSupported)
+  }, [])
+
+  async function toggle() {
+    setMsg(null)
+    if (enabled) return disable()
+    try {
+      await enable()
+      setMsg('Face ID dihidupkan. App akan minta Face ID bila dibuka.')
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : 'Tak berjaya hidupkan Face ID')
+    }
+  }
+
+  return (
+    <div className="card card--flush">
+      <div className="row">
+        <Badge name="shield" tone="#32d74b" />
+        <span className="row__main">
+          <span className="row__title" style={{ display: 'block' }}>
+            Kunci dengan Face ID
+          </span>
+          <span className="row__meta" style={{ display: 'block' }}>
+            {supported === false ? 'Tak disokong dalam browser ni' : 'Minta Face ID setiap kali buka app'}
+          </span>
+        </span>
+        <button
+          type="button"
+          className={`toggle${enabled ? ' on' : ''}`}
+          aria-label="Kunci dengan Face ID"
+          disabled={supported === false}
+          onClick={() => void toggle()}
+        />
+      </div>
+      {msg ? (
+        <p className="small muted" style={{ padding: '0 16px 12px' }}>
+          {msg}
+        </p>
+      ) : null}
     </div>
   )
 }

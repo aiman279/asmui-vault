@@ -1,5 +1,6 @@
 import { createContext, useContext, useMemo, useState, type FormEvent, type ReactNode } from 'react'
-import { catIcon } from './meta'
+import { Icon } from './icons'
+import { catMeta } from './meta'
 import { localParts, nowParts, toIso } from './time'
 import type { Transaction, Transfer, TxType } from './types'
 import { Sheet } from './ui'
@@ -218,7 +219,9 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
                   className={`cat${f.category === c.id ? ' on' : ''}`}
                   onClick={() => setF((p) => ({ ...p, category: c.id, sub: '' }))}
                 >
-                  <b>{catIcon(c.id)}</b>
+                  <b style={f.category === c.id ? undefined : { color: catMeta(c.id).tone }}>
+                    <Icon name={catMeta(c.id).icon} size={22} />
+                  </b>
                   {c.name}
                 </button>
               ))}
@@ -232,7 +235,7 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
                     className={`chip${f.sub === c.id ? ' on' : ''}`}
                     onClick={() => set('sub', f.sub === c.id ? '' : c.id)}
                   >
-                    {catIcon(c.id)} {c.name}
+                    <Icon name={catMeta(c.id).icon} size={15} /> {c.name}
                   </button>
                 ))}
               </div>

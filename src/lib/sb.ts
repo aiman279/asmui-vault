@@ -73,7 +73,11 @@ async function authFetch(path: string, body: unknown): Promise<TokenResponse> {
     body: JSON.stringify(body),
   })
   const data = (await res.json().catch(() => ({}))) as TokenResponse
-  if (!res.ok) throw new Error(data.error_description || data.msg || `Ralat ${res.status}`)
+  if (!res.ok) {
+    const err = new Error(data.error_description || data.msg || `Ralat ${res.status}`) as Error & { status?: number }
+    err.status = res.status
+    throw err
+  }
   return data
 }
 
@@ -96,13 +100,15 @@ export function signOut(): void {
 
 let refreshing: Promise<void> | null = null
 
-async function ensureFresh(): Promise<string> {
+async function ensureFresh(force = false): Promise<string> {
   if (!session) throw new Error('Belum log masuk')
-  if (session.expires_at - 60 > Date.now() / 1000) return session.access_token
+  if (!force && session.expires_at - 60 > Date.now() / 1000) return session.access_token
+  // Refresh tokens don't expire on their own, so the user stays logged in until they log out.
+  // Only a rejected refresh token (400/401) logs out; a network error keeps the session.
   refreshing ??= authFetch('token?grant_type=refresh_token', { refresh_token: session.refresh_token })
     .then((r) => setSession(toSession(r)))
-    .catch((e) => {
-      setSession(null)
+    .catch((e: Error & { status?: number }) => {
+      if (e.status === 400 || e.status === 401) setSession(null)
       throw e
     })
     .finally(() => {
@@ -114,19 +120,20 @@ async function ensureFresh(): Promise<string> {
 
 /** Call PostgREST: rest('transactions?select=*&order=occurred_at.desc') */
 export async function rest<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
-  const token = await ensureFresh()
-  const res = await fetch(`${URL_BASE}/rest/v1/${path}`, {
-    ...init,
-    headers: {
-      apikey: ANON_KEY,
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-      Prefer: 'return=representation',
-      ...(init.headers ?? {}),
-    },
-  })
+  const call = async (token: string) =>
+    fetch(`${URL_BASE}/rest/v1/${path}`, {
+      ...init,
+      headers: {
+        apikey: ANON_KEY,
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        Prefer: 'return=representation',
+        ...(init.headers ?? {}),
+      },
+    })
+  let res = await call(await ensureFresh())
+  if (res.status === 401) res = await call(await ensureFresh(true)) // token expired early: refresh once and retry
   const text = await res.text()
-  if (res.status === 401) setSession(null)
   if (!res.ok) {
     let msg = text
     try {

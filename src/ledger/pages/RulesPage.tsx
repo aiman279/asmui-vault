@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
-import { catIcon } from '../meta'
+import { Badge } from '../icons'
+import { catMeta } from '../meta'
 import type { Rule, TxType } from '../types'
 import { ErrorBanner, LedgerGate, Sheet, Top } from '../ui'
 import { useLedger } from '../useLedger'
@@ -37,7 +38,7 @@ function RulesInner() {
             const cat = r.subcategory_id ?? r.category_id
             return (
               <div key={r.id} className="row" style={{ opacity: r.enabled ? 1 : 0.45 }}>
-                <span className="icon">{r.action === 'skip' ? '⏭' : catIcon(cat)}</span>
+                {r.action === 'skip' ? <Badge name="skip" tone="#8e8e93" /> : <Badge name={catMeta(cat).icon} tone={catMeta(cat).tone} />}
                 <span className="row__main">
                   <span className="row__title" style={{ display: 'block' }}>
                     {r.name || r.pattern || '(semua)'}

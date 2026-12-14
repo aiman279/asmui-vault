@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { catIcon } from '../meta'
+import { Badge, Icon, type IconName } from '../icons'
+import { catMeta } from '../meta'
 import { localParts } from '../time'
 import type { IngestLog, TxType } from '../types'
 import { ErrorBanner, LedgerGate, money, Top } from '../ui'
 import { useLedger } from '../useLedger'
 
-const STATUS: Record<IngestLog['status'], { icon: string; label: string }> = {
-  saved: { icon: '✅', label: 'Disimpan' },
-  transfer: { icon: '⇄', label: 'Transfer' },
-  review: { icon: '🟡', label: 'Perlu semak' },
-  skipped: { icon: '⏭', label: 'Diabaikan' },
-  duplicate: { icon: '♊', label: 'Pendua' },
-  error: { icon: '⚠️', label: 'Ralat' },
+const STATUS: Record<IngestLog['status'], { icon: IconName; tone: string; label: string }> = {
+  saved: { icon: 'check', tone: '#32d74b', label: 'Disimpan' },
+  transfer: { icon: 'transfer', tone: '#4f9dff', label: 'Transfer' },
+  review: { icon: 'alert', tone: '#ffb340', label: 'Perlu semak' },
+  skipped: { icon: 'skip', tone: '#8e8e93', label: 'Diabaikan' },
+  duplicate: { icon: 'copy', tone: '#8e8e93', label: 'Pendua' },
+  error: { icon: 'alert', tone: '#ff6961', label: 'Ralat' },
 }
 
 export function ReviewPage() {
@@ -51,7 +52,7 @@ function ReviewInner() {
       {pending.length ? (
         pending.map((item) => <ReviewCard key={item.id} item={item} onDone={reload} />)
       ) : (
-        <div className="card empty">Tiada yang perlu disemak 👍</div>
+        <div className="card empty">Tiada yang perlu disemak</div>
       )}
 
       <span className="section-title">Log terkini</span>
@@ -59,7 +60,7 @@ function ReviewInner() {
         <div className="list">
           {log.slice(0, 40).map((l) => (
             <div key={l.id} className="row">
-              <span className="icon">{STATUS[l.status].icon}</span>
+              <Badge name={STATUS[l.status].icon} tone={STATUS[l.status].tone} />
               <span className="row__main">
                 <span className="row__title" style={{ display: 'block' }}>
                   {STATUS[l.status].label}
@@ -165,7 +166,7 @@ function ReviewCard({ item, onDone }: { item: IngestLog; onDone: () => void }) {
       <div className="chips">
         {mains.map((c) => (
           <button key={c.id} type="button" className={`chip${category === c.id ? ' on' : ''}`} onClick={() => setCategory(c.id)}>
-            {catIcon(c.id)} {c.name}
+            <Icon name={catMeta(c.id).icon} size={15} /> {c.name}
           </button>
         ))}
       </div>

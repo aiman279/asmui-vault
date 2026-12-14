@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
-import { accountIcon } from '../meta'
+import { Badge } from '../icons'
+import { accountMeta } from '../meta'
 import type { Account, AccountType } from '../types'
 import { ErrorBanner, LedgerGate, money, Sheet, Top } from '../ui'
 import { useLedger } from '../useLedger'
@@ -41,7 +42,7 @@ function AccountsInner() {
         <div className="list">
           {accounts.map((a) => (
             <button key={a.id} type="button" className="row" onClick={() => setEditing(a)} style={{ opacity: a.archived ? 0.5 : 1 }}>
-              <span className="icon">{accountIcon(a.type)}</span>
+              <Badge name={accountMeta(a.type).icon} tone={accountMeta(a.type).tone} />
               <span className="row__main">
                 <span className="row__title" style={{ display: 'block' }}>
                   {a.name}
@@ -49,7 +50,7 @@ function AccountsInner() {
                 </span>
                 <span className="row__meta" style={{ display: 'block' }}>
                   {TYPE_LABEL[a.type]}
-                  {a.notify_apps.length ? ` · 🔔 ${a.notify_apps.join(', ')}` : ''}
+                  {a.notify_apps.length ? ` · auto: ${a.notify_apps.join(', ')}` : ''}
                 </span>
               </span>
               <span className={`row__right${bal(a.id) < 0 ? ' neg' : ''}`}>{money(bal(a.id))}</span>

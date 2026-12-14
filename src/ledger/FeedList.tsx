@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { useEntry } from './EntrySheet'
-import { catIcon } from './meta'
+import { Badge } from './icons'
+import { catMeta } from './meta'
 import { dayLabel, localParts } from './time'
 import type { FeedItem } from './types'
 import { money } from './ui'
@@ -14,7 +15,7 @@ export function FeedRow({ item }: { item: FeedItem }) {
     const x = item.transfer
     return (
       <button type="button" className="row" onClick={() => open({ mode: 'edit-transfer', transfer: x })}>
-        <span className="icon icon--transfer">⇄</span>
+        <Badge name="transfer" tone="#4f9dff" />
         <span className="row__main">
           <span className="row__title" style={{ display: 'block' }}>
             {accountName(x.from_account_id)} → {accountName(x.to_account_id)}
@@ -33,7 +34,7 @@ export function FeedRow({ item }: { item: FeedItem }) {
   const cat = t.subcategory_id ?? t.category_id
   return (
     <button type="button" className="row" onClick={() => open({ mode: 'edit-tx', tx: t })}>
-      <span className={`icon${t.type === 'income' ? ' icon--in' : ''}`}>{catIcon(cat)}</span>
+      <Badge name={catMeta(cat).icon} tone={catMeta(cat).tone} />
       <span className="row__main">
         <span className="row__title" style={{ display: 'block' }}>
           {t.note || categoryName(cat)}

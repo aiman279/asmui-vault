@@ -1,13 +1,32 @@
-import { useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { FeedList } from '../FeedList'
-import { accountIcon } from '../meta'
-import { driverSummary, monthTotals } from '../stats'
+import { getSession } from '../../lib/sb'
+import { useEntry } from '../EntrySheet'
+import { FeedRow } from '../FeedList'
+import { Icon, type IconName } from '../icons'
+import { accountMeta } from '../meta'
+import { round2 } from '../stats'
 import { monthKeyNow, monthLabel } from '../time'
-import { BigMoney, ErrorBanner, LedgerGate, money } from '../ui'
+import type { AccountBalance } from '../types'
+import { ErrorBanner, LedgerGate, money } from '../ui'
 import { useLedger } from '../useLedger'
 
 const HIDE_KEY = 'sidecash-hide-balance'
+
+// Brand-ish colour per account name (falls back to account type).
+function accountColor(b: AccountBalance): string {
+  const n = b.name.toLowerCase()
+  if (n.includes('cimb')) return '#d2232a'
+  if (n.includes('aeon')) return '#b5179e'
+  if (n.includes('maybank') || n.includes('mae')) return '#f2b705'
+  if (n.includes('tng') || n.includes('touch')) return '#1f6feb'
+  if (n.includes('bsn')) return '#2a9d8f'
+  if (n.includes('rhb')) return '#1d4ed8'
+  if (n.includes('public')) return '#c1121f'
+  return accountMeta(b.type).tone
+}
+
+const TYPE_LABEL: Record<string, string> = { bank: 'Bank', ewallet: 'E-wallet', cash: 'Tunai', credit: 'Kad kredit' }
 
 export function HomePage() {
   return (
@@ -18,7 +37,8 @@ export function HomePage() {
 }
 
 function HomeInner() {
-  const { balances, transactions, feed, reviewCount, month, setMonth, loading, refresh } = useLedger()
+  const { balances, transactions, feed, reviewCount, month, setMonth } = useLedger()
+  const open = useEntry()
   const [hidden, setHidden] = useState(() => {
     try {
       return localStorage.getItem(HIDE_KEY) === '1'
@@ -26,7 +46,38 @@ function HomeInner() {
       return false
     }
   })
-  const toggle = () => {
+  const [index, setIndex] = useState(0)
+  const scroller = useRef<HTMLDivElement>(null)
+
+  const visible = balances.filter((b) => !b.archived)
+  const total = visible.reduce((s, b) => s + b.balance, 0)
+  const current = visible[Math.min(index, visible.length - 1)]
+  const name = (getSession()?.user.email ?? '').split('@')[0]
+
+  const perAccount = useMemo(() => {
+    const map = new Map<string, { income: number; spent: number }>()
+    for (const t of transactions) {
+      if (t.exclude_from_reports || !t.account_id) continue
+      const m = map.get(t.account_id) ?? { income: 0, spent: 0 }
+      if (t.type === 'income') m.income += t.amount
+      else m.spent += t.amount
+      map.set(t.account_id, m)
+    }
+    return map
+  }, [transactions])
+
+  const recent = useMemo(() => {
+    if (!current) return []
+    return feed
+      .filter((i) =>
+        i.kind === 'tx'
+          ? i.tx.account_id === current.id
+          : i.transfer.from_account_id === current.id || i.transfer.to_account_id === current.id,
+      )
+      .slice(0, 6)
+  }, [feed, current])
+
+  function toggleHidden() {
     setHidden((h) => {
       try {
         localStorage.setItem(HIDE_KEY, h ? '0' : '1')
@@ -37,81 +88,160 @@ function HomeInner() {
     })
   }
 
-  const visible = balances.filter((b) => !b.archived)
-  const total = visible.reduce((s, b) => s + b.balance, 0)
-  const totals = monthTotals(transactions)
-  const driver = driverSummary(transactions)
-  const isNow = month === monthKeyNow()
+  function onScroll() {
+    const el = scroller.current
+    if (!el) return
+    const card = el.firstElementChild as HTMLElement | null
+    const w = card ? card.offsetWidth + 12 : el.clientWidth
+    setIndex(Math.round(el.scrollLeft / w))
+  }
+
+  function goTo(i: number) {
+    const el = scroller.current
+    const card = el?.children[i] as HTMLElement | undefined
+    if (el && card) el.scrollTo({ left: card.offsetLeft - el.offsetLeft, behavior: 'smooth' })
+  }
+
+  const fmt = (n: number) => (hidden ? 'RM ••••' : money(n))
+  const tiles: { to: string; icon: IconName; label: string; badge?: number }[] = [
+    { to: '/driver', icon: 'steering', label: 'Driver' },
+    { to: '/semak', icon: 'bell', label: 'Semak', badge: reviewCount },
+    { to: '/akaun', icon: 'landmark', label: 'Akaun' },
+    { to: '/peraturan', icon: 'sliders', label: 'Peraturan' },
+  ]
 
   return (
     <div className="stack">
       <div className="top">
-        <span className="muted small">{loading ? 'Mengemas kini…' : 'Sidecash'}</span>
-        <button type="button" className="link" onClick={() => void refresh()}>
-          Muat semula
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <span className="avatar">{(name[0] ?? 'S').toUpperCase()}</span>
+          <span style={{ fontSize: '1.15rem', fontWeight: 600 }}>Hi, {name || 'kau'}</span>
+        </div>
+        <Link to="/semak" className="round-btn" aria-label="Notification">
+          <Icon name="bell" size={20} />
+          {reviewCount > 0 ? (
+            <span className="badge" style={{ top: -2, right: -2 }}>
+              {reviewCount}
+            </span>
+          ) : null}
+        </Link>
       </div>
 
       <ErrorBanner />
 
-      <section className="hero">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <span className="hero__label">Jumlah baki</span>
-          <button type="button" className="eye" onClick={toggle} aria-label={hidden ? 'Tunjuk baki' : 'Sorok baki'}>
-            {hidden ? '🙈' : '👁'}
-          </button>
-        </div>
-        <BigMoney value={total} hidden={hidden} />
-        <div className="hero__sub">
-          <span className="in">+{hidden ? '••' : money(totals.income)}</span>
-          <span className="muted">−{hidden ? '••' : money(totals.expense)}</span>
-          <span className="faint">{monthLabel(month)}</span>
-        </div>
-      </section>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 2px' }}>
+        <span className="muted">Jumlah baki</span>
+        <strong style={{ fontSize: '1.2rem', fontVariantNumeric: 'tabular-nums' }}>{fmt(round2(total))}</strong>
+        <button type="button" className="eye" onClick={toggleHidden} aria-label={hidden ? 'Tunjuk baki' : 'Sorok baki'}>
+          <Icon name={hidden ? 'eyeOff' : 'eye'} size={18} />
+        </button>
+      </div>
 
-      {reviewCount > 0 ? (
-        <Link to="/semak" className="banner banner--warn">
-          🟡 {reviewCount} notification perlu disemak →
-        </Link>
-      ) : null}
+      <div className="quick">
+        <button type="button" onClick={() => open({ mode: 'new', kind: 'expense' })}>
+          <span style={{ color: 'var(--red)' }}>↑</span> Keluar
+        </button>
+        <button type="button" onClick={() => open({ mode: 'new', kind: 'income' })}>
+          <span style={{ color: 'var(--green)' }}>↓</span> Masuk
+        </button>
+        <button type="button" onClick={() => open({ mode: 'new', kind: 'transfer' })}>
+          <Icon name="transfer" size={16} /> Transfer
+        </button>
+      </div>
 
-      <div className="acc-scroll">
-        {visible.map((b) => (
-          <Link key={b.id} to={`/tx?account=${b.id}`} className="acc">
-            <div className="acc__name">
-              {accountIcon(b.type)} {b.name}
+      <div className="cards" ref={scroller} onScroll={onScroll}>
+        {visible.map((b) => {
+          const c = accountColor(b)
+          const m = perAccount.get(b.id) ?? { income: 0, spent: 0 }
+          const meta = accountMeta(b.type)
+          const [whole, cents] = Math.abs(b.balance).toFixed(2).split('.')
+          return (
+            <div
+              key={b.id}
+              className="acard"
+              style={{ background: `linear-gradient(140deg, #161618 0%, #161618 45%, ${c}aa 130%)`, borderColor: `${c}40` }}
+            >
+              <div className="acard__head">
+                <span className="acard__logo" style={{ background: c }}>
+                  {b.type === 'bank' ? b.name.slice(0, 1).toUpperCase() : <Icon name={meta.icon} size={20} />}
+                </span>
+                <span>
+                  <span className="acard__name">{b.name}</span>
+                  <span className="acard__type">{TYPE_LABEL[b.type] ?? b.type}</span>
+                </span>
+              </div>
+              <div className={`acard__bal${b.balance < 0 ? ' neg' : ''}`}>
+                <small>{b.balance < 0 ? '−RM' : 'RM'}</small>
+                {hidden ? (
+                  '••••'
+                ) : (
+                  <>
+                    {Number(whole).toLocaleString('en-MY')}
+                    <span className="cents">.{cents}</span>
+                  </>
+                )}
+              </div>
+              <div className="acard__foot">
+                <div>
+                  <span className="acard__label">Masuk bulan ni</span>
+                  <span className="acard__num">{fmt(round2(m.income))}</span>
+                </div>
+                <div>
+                  <span className="acard__label">Keluar bulan ni</span>
+                  <span className="acard__num">{fmt(round2(m.spent))}</span>
+                </div>
+              </div>
             </div>
-            <div className={`acc__bal${b.balance < 0 ? ' neg' : ''}`}>{hidden ? 'RM ••••' : money(b.balance)}</div>
+          )
+        })}
+      </div>
+
+      <div className="dots">
+        {visible.map((b, i) => (
+          <button key={b.id} type="button" className={i === index ? 'on' : ''} onClick={() => goTo(i)} aria-label={b.name} />
+        ))}
+        <Link to="/akaun" className="dots__add" aria-label="Urus akaun">
+          +
+        </Link>
+      </div>
+
+      <div className="tiles">
+        {tiles.map((t) => (
+          <Link key={t.to} to={t.to} className="tile">
+            <Icon name={t.icon} size={22} />
+            <span>{t.label}</span>
+            {t.badge ? (
+              <span className="badge" style={{ top: 8, right: 10 }}>
+                {t.badge}
+              </span>
+            ) : null}
           </Link>
         ))}
       </div>
 
-      <Link to="/driver" className="card" style={{ display: 'block' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-          <span className="muted small">🚗 Bolt & Grab bersih</span>
-          <span className="faint small">{driver.activeDays} hari ›</span>
+      <div className="card card--flush">
+        <div className="top" style={{ padding: '6px 16px 2px', minHeight: 40 }}>
+          <strong style={{ fontSize: '1.05rem' }}>Terkini{current ? ` · ${current.name}` : ''}</strong>
+          {month === monthKeyNow() ? (
+            <Link to={current ? `/tx?account=${current.id}` : '/tx'} className="link">
+              Lihat semua
+            </Link>
+          ) : (
+            <button type="button" className="link" onClick={() => setMonth(monthKeyNow())}>
+              Ke {monthLabel(monthKeyNow())}
+            </button>
+          )}
         </div>
-        <div style={{ marginTop: 6, fontSize: '1.5rem', fontWeight: 700 }}>{money(driver.totals.net)}</div>
-        <div className="muted small" style={{ marginTop: 2 }}>
-          Income {money(driver.totals.bolt + driver.totals.grab)} · minyak & tol −{money(driver.totals.fuel + driver.totals.toll)}
-        </div>
-      </Link>
-
-      <div className="top" style={{ minHeight: 0, marginTop: 4 }}>
-        <span className="section-title" style={{ margin: 0 }}>
-          Terkini
-        </span>
-        {isNow ? (
-          <Link to="/tx" className="link">
-            Lihat semua
-          </Link>
+        {recent.length ? (
+          <div className="list">
+            {recent.map((r) => (
+              <FeedRow key={r.kind === 'tx' ? r.tx.id : r.transfer.id} item={r} />
+            ))}
+          </div>
         ) : (
-          <button type="button" className="link" onClick={() => setMonth(monthKeyNow())}>
-            Bulan ni
-          </button>
+          <div className="empty">Belum ada transaksi bulan ni.</div>
         )}
       </div>
-      <FeedList items={feed.slice(0, 12)} emptyText="Belum ada transaksi bulan ni. Tekan + untuk tambah." />
     </div>
   )
 }

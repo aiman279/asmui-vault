@@ -114,6 +114,13 @@ select
     as balance
 from public.accounts a;
 
+-- ───────────────────────── Grants (projek Supabase baru tak beri akses automatik) ─────────────────────────
+grant usage on schema public to authenticated, service_role;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+grant all on all tables in schema public to service_role;
+alter default privileges in schema public grant select, insert, update, delete on tables to authenticated;
+alter default privileges in schema public grant all on tables to service_role;
+
 -- ───────────────────────── Row Level Security ─────────────────────────
 alter table public.accounts     enable row level security;
 alter table public.categories   enable row level security;

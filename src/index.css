@@ -470,6 +470,9 @@ a.row:active {
   padding: 8px 14px;
   font-size: 0.86rem;
   font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .chip.on {
@@ -774,7 +777,9 @@ a.row:active {
 }
 
 .cat b {
-  font-size: 1.3rem;
+  display: grid;
+  place-items: center;
+  height: 26px;
   font-weight: 400;
 }
 
@@ -799,4 +804,256 @@ a.row:active {
   to {
     opacity: 1;
   }
+}
+
+/* ───────── lock screen ───────── */
+.lock {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  text-align: center;
+}
+
+.lock h1 {
+  font-size: 1.4rem;
+  font-weight: 700;
+}
+
+.lock__mark {
+  width: 72px;
+  height: 72px;
+  border-radius: 22px;
+  display: grid;
+  place-items: center;
+  background: var(--card-2);
+  margin-bottom: 6px;
+}
+
+.toggle {
+  position: relative;
+  width: 51px;
+  height: 31px;
+  flex: none;
+  border-radius: 99px;
+  border: 0;
+  background: var(--card-3);
+  transition: background 0.2s;
+}
+
+.toggle::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.2s;
+}
+
+.toggle.on {
+  background: var(--green);
+}
+
+.toggle.on::after {
+  transform: translateX(20px);
+}
+
+/* ───────── home (Belanje-style) ───────── */
+.avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--card-3);
+  font-weight: 700;
+}
+
+.round-btn {
+  position: relative;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--card);
+}
+
+.quick {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.quick button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--card);
+  padding: 10px 16px;
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+
+.cards {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  margin: 0 -16px;
+  padding: 2px 16px;
+  scrollbar-width: none;
+}
+
+.cards::-webkit-scrollbar {
+  display: none;
+}
+
+.acard {
+  flex: none;
+  width: 88%;
+  scroll-snap-align: center;
+  border-radius: 26px;
+  border: 1px solid transparent;
+  padding: 20px;
+  min-height: 210px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.acard__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.acard__logo {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-weight: 800;
+  font-size: 1.2rem;
+}
+
+.acard__name {
+  display: block;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.acard__type {
+  display: block;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.acard__bal {
+  font-size: 2.6rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.acard__bal small {
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.acard__bal .cents {
+  font-size: 1.5rem;
+}
+
+.acard__foot {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.acard__foot > div + div {
+  border-left: 1px solid var(--line);
+  padding-left: 12px;
+}
+
+.acard__label {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.acard__num {
+  display: block;
+  margin-top: 2px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.dots {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 7px;
+}
+
+.dots button {
+  width: 7px;
+  height: 7px;
+  padding: 0;
+  border: 0;
+  border-radius: 99px;
+  background: var(--card-3);
+  transition: width 0.2s;
+}
+
+.dots button.on {
+  width: 22px;
+  background: var(--text);
+}
+
+.dots__add {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid var(--faint);
+  color: var(--muted);
+  font-size: 0.8rem;
+  display: grid;
+  place-items: center;
+  line-height: 1;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 4px;
+  border-radius: 18px;
+  background: var(--card);
+  font-size: 0.8rem;
+  font-weight: 600;
 }

@@ -9,11 +9,13 @@ import { ReviewPage } from './ledger/pages/ReviewPage'
 import { RulesPage } from './ledger/pages/RulesPage'
 import { SetupPage } from './ledger/pages/SetupPage'
 import { TransactionsPage } from './ledger/pages/TransactionsPage'
+import { LockGate } from './ledger/lock'
 import { LedgerProvider } from './ledger/useLedger'
 
 export default function App() {
   return (
     <LedgerProvider>
+      <LockGate>
       <BrowserRouter>
         <EntryProvider>
           <Routes>
@@ -31,6 +33,7 @@ export default function App() {
           </Routes>
         </EntryProvider>
       </BrowserRouter>
+      </LockGate>
     </LedgerProvider>
   )
 }

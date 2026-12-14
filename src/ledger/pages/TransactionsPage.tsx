@@ -65,7 +65,7 @@ function TransactionsInner() {
         </div>
       </div>
 
-      <input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="🔍  Cari nota, kategori, amaun" />
+      <input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari nota, kategori, amaun" />
 
       <div className="seg">
         {(['all', 'expense', 'income', 'transfer'] as const).map((k) => (

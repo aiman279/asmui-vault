@@ -63,7 +63,7 @@ export function MonthNav() {
 
 export function ErrorBanner() {
   const { error } = useLedger()
-  return error ? <p className="banner banner--error">⚠️ {error}</p> : null
+  return error ? <p className="banner banner--error">{error}</p> : null
 }
 
 /** Shows setup / login screens until the ledger is usable. */
