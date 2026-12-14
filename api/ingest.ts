@@ -17,6 +17,7 @@ import {
   type Direction,
   type Rule,
 } from './_lib/parse.js'
+import { sendPush } from './_lib/webpush.js'
 
 const SUPABASE_URL = (process.env.SUPABASE_URL ?? '').replace(/\/$/, '')
 const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY ?? ''
@@ -25,6 +26,30 @@ const USER_ID = process.env.INGEST_USER_ID ?? ''
 const OWNER_NAMES = (process.env.OWNER_NAMES ?? '').split(',').map((s) => s.trim()).filter(Boolean)
 
 const MATCH_WINDOW_MIN = 20
+const VAPID = {
+  publicKey: process.env.VAPID_PUBLIC_KEY ?? '',
+  privateKey: process.env.VAPID_PRIVATE_KEY ?? '',
+  subject: process.env.VAPID_SUBJECT || 'mailto:sidecash@example.com',
+}
+const rm = (n: number) => `RM${n.toFixed(2)}`
+
+/** Push a short note about this entry to the user's devices. Never blocks the ingest for long or fails it. */
+async function notify(message: { title: string; body: string; url: string; tag: string }): Promise<void> {
+  if (!VAPID.publicKey || !VAPID.privateKey) return
+  const work = (async () => {
+    const subs = await db<{ id: string; endpoint: string; p256dh: string; auth: string }[]>(
+      `push_subscriptions?user_id=eq.${USER_ID}&select=id,endpoint,p256dh,auth`,
+    )
+    await Promise.all(
+      subs.map(async (s) => {
+        const status = await sendPush(s, message, VAPID).catch(() => 0)
+        if (status === 404 || status === 410)
+          await db(`push_subscriptions?id=eq.${s.id}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } }).catch(() => {})
+      }),
+    )
+  })().catch(() => {})
+  await Promise.race([work, new Promise((r) => setTimeout(r, 4000))])
+}
 const DUPLICATE_WINDOW_MIN = 3
 // Without the owner's name we still pair two sides when they are close in time,
 // the amount matches exactly, only one candidate fits, and one side reads like a transfer.
@@ -124,8 +149,16 @@ export async function POST(request: Request): Promise<Response> {
     if (!parsed.amount) return await log('skipped', 'Bukan transaksi (tiada amaun RM)', { parsed })
 
     const account = matchAccount(app, accounts)
-    if (!account) return await log('review', `Akaun tak dikenali untuk app "${app}"`, { parsed })
-    if (!parsed.direction) return await log('review', 'Tak pasti duit masuk atau keluar', { parsed })
+    const needsReview = (reason: string) =>
+      notify({ title: `Needs review · ${rm(parsed.amount!)}`, body: `${app}: ${body.slice(0, 120)}`, url: '/semak', tag: `rv-${Date.now()}` })
+    if (!account) {
+      await needsReview('account')
+      return await log('review', `Akaun tak dikenali untuk app "${app}"`, { parsed })
+    }
+    if (!parsed.direction) {
+      await needsReview('direction')
+      return await log('review', 'Tak pasti duit masuk atau keluar', { parsed })
+    }
 
     const rule = findCategoryRule(rules, app, parsed.direction, parsed.text)
     const categoryId = rule?.category_id ?? 'other'
@@ -182,6 +215,8 @@ export async function POST(request: Request): Promise<Response> {
           headers: { Prefer: 'return=minimal' },
         })
         await db(`transactions?id=eq.${other.id}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } })
+        const name = (id: string) => accounts.find((a) => a.id === id)?.name ?? '?'
+        await notify({ title: `Transfer ${rm(parsed.amount)}`, body: `${name(from)} → ${name(to)}`, url: '/tx', tag: `tr-${transfer.id}` })
         return await log('transfer', `Transfer RM${parsed.amount.toFixed(2)} dipadankan`, { parsed, transfer_id: transfer.id })
       }
     }
@@ -205,6 +240,13 @@ export async function POST(request: Request): Promise<Response> {
       }),
     })
     const label = parsed.direction === 'income' ? 'Masuk' : 'Keluar'
+    const [cat] = await db<{ name: string }[]>(`categories?user_id=eq.${USER_ID}&id=eq.${subcategoryId ?? categoryId}&select=name`).catch(() => [])
+    await notify({
+      title: `${parsed.direction === 'income' ? 'Received' : 'Spent'} ${rm(parsed.amount)} · ${account.name}`,
+      body: `${cat?.name ?? categoryId}${note ? ` · ${note}` : ''}`,
+      url: '/tx',
+      tag: `tx-${tx.id}`,
+    })
     return await log('saved', `${label} RM${parsed.amount.toFixed(2)} · ${account.name} · ${categoryId}`, {
       parsed,
       transaction_id: tx.id,
