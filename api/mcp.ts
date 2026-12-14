@@ -367,6 +367,23 @@ const TOOLS = [
     inputSchema: { type: 'object', required: ['account', 'actual_balance'], properties: { account: { type: 'string' }, actual_balance: { type: 'number' } } },
   },
   {
+    name: 'update_bill',
+    description: 'Change a bill or subscription on the Goals page: due day, amount (null = varies), name, account, category, or stop it (active false).',
+    inputSchema: {
+      type: 'object',
+      required: ['bill'],
+      properties: {
+        bill: { type: 'string', description: 'bill name or id' },
+        due_day: { type: 'integer', minimum: 1, maximum: 31 },
+        amount: { type: ['number', 'null'] },
+        name: { type: 'string' },
+        account: { type: 'string' },
+        category: { type: 'string' },
+        active: { type: 'boolean' },
+      },
+    },
+  },
+  {
     name: 'pay_bill',
     description: 'Pay a bill or subscription from the Goals page: records the expense from an account and marks the bill paid for that month. Get the bill name from get_goals.',
     inputSchema: {
@@ -715,6 +732,23 @@ async function callTool(name: string, a: Row): Promise<unknown> {
         body: JSON.stringify({ user_id: USER_ID, type: diff > 0 ? 'income' : 'expense', amount: Math.abs(diff), account_id: acc.id, category_id: 'other', note: 'Pelarasan baki', occurred_at: new Date().toISOString(), exclude_from_reports: true, source: 'ai' }),
       })
       return { account: acc.name, before, after: actual, adjusted: diff }
+    }
+
+    case 'update_bill': {
+      const ref = String(a.bill ?? '').trim().toLowerCase()
+      const list = await db<Row[]>(`bills?select=*&${uid()}`)
+      const bill = list.find((x) => x.id === a.bill) ?? list.find((x) => String(x.name).toLowerCase() === ref) ?? list.find((x) => String(x.name).toLowerCase().includes(ref))
+      if (!bill) throw new Error(`Bill not found. Bills: ${list.map((x) => x.name).join(', ')}`)
+      const patch: Row = {}
+      if (Number.isInteger(a.due_day)) patch.due_day = a.due_day
+      if (a.amount === null || typeof a.amount === 'number') patch.amount = a.amount === null ? null : r2(Number(a.amount))
+      if (typeof a.name === 'string' && a.name.trim()) patch.name = a.name.trim()
+      if (a.account) patch.account_id = (await resolveAccount(a.account)).id
+      if (typeof a.category === 'string' && a.category) patch.category_id = (await resolveCategory(a.category, undefined)).category_id
+      if (typeof a.active === 'boolean') patch.active = a.active
+      if (!Object.keys(patch).length) throw new Error('Nothing to change')
+      const [row] = await db<Row[]>(`bills?id=eq.${bill.id}`, { method: 'PATCH', body: JSON.stringify(patch) })
+      return { updated: row.name, due_day: row.due_day, amount: row.amount == null ? null : Number(row.amount), active: row.active }
     }
 
     case 'pay_bill':
