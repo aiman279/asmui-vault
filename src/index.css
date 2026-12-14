@@ -907,24 +907,18 @@ a.row:active {
   font-size: 0.95rem;
 }
 
-.cards {
-  display: flex;
-  gap: 12px;
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  margin: 0 -16px;
-  padding: 2px 16px;
-  scrollbar-width: none;
-}
-
-.cards::-webkit-scrollbar {
-  display: none;
+.deck {
+  position: relative;
+  height: 222px;
+  margin-right: 28px;
+  touch-action: pan-y;
 }
 
 .acard {
-  flex: none;
-  width: 88%;
-  scroll-snap-align: center;
+  position: absolute;
+  inset: 0;
+  transform-origin: right center;
+  transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), filter 0.35s, opacity 0.35s;
   border-radius: 24px;
   padding: 20px;
   min-height: 212px;

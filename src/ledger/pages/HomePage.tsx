@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
 import { getSession } from '../../lib/sb'
 import { useEntry } from '../EntrySheet'
@@ -49,7 +49,8 @@ function HomeInner() {
     }
   })
   const [index, setIndex] = useState(0)
-  const scroller = useRef<HTMLDivElement>(null)
+  const [drag, setDrag] = useState(0)
+  const startX = useRef<number | null>(null)
 
   const visible = balances.filter((b) => !b.archived)
   const total = visible.filter((b) => b.in_total !== false).reduce((s, b) => s + b.balance, 0)
@@ -90,18 +91,20 @@ function HomeInner() {
     })
   }
 
-  function onScroll() {
-    const el = scroller.current
-    if (!el) return
-    const card = el.firstElementChild as HTMLElement | null
-    const w = card ? card.offsetWidth + 12 : el.clientWidth
-    setIndex(Math.round(el.scrollLeft / w))
-  }
+  const count = visible.length
+  const go = (delta: number) => count && setIndex((i) => (i + delta + count) % count)
 
-  function goTo(i: number) {
-    const el = scroller.current
-    const card = el?.children[i] as HTMLElement | undefined
-    if (el && card) el.scrollTo({ left: card.offsetLeft - el.offsetLeft, behavior: 'smooth' })
+  function onTouchStart(e: React.TouchEvent) {
+    startX.current = e.touches[0].clientX
+  }
+  function onTouchMove(e: React.TouchEvent) {
+    if (startX.current !== null) setDrag(e.touches[0].clientX - startX.current)
+  }
+  function onTouchEnd() {
+    if (drag < -50) go(1)
+    else if (drag > 50) go(-1)
+    startX.current = null
+    setDrag(0)
   }
 
   const fmt = (n: number) => (hidden ? 'RM ••••' : money(n))
@@ -151,8 +154,19 @@ function HomeInner() {
         </button>
       </div>
 
-      <div className="cards" ref={scroller} onScroll={onScroll}>
-        {visible.map((b) => {
+      <div className="deck" onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
+        {visible.map((b, i) => {
+          const pos = (i - index + count) % count
+          const front = pos === 0
+          const layer: CSSProperties = front
+            ? { transform: `translateX(${drag}px) rotate(${drag / 40}deg)`, zIndex: count, transition: drag ? 'none' : undefined }
+            : {
+                transform: `translateX(${pos * 14}px) scale(${1 - pos * 0.06})`,
+                zIndex: count - pos,
+                opacity: pos > 2 ? 0 : 1,
+                filter: `brightness(${1 - pos * 0.25})`,
+                pointerEvents: 'none',
+              }
           const c = accountColor(b)
           const m = perAccount.get(b.id) ?? { income: 0, spent: 0 }
           const meta = accountMeta(b.type)
@@ -161,7 +175,10 @@ function HomeInner() {
             <div
               key={b.id}
               className="acard"
+              aria-hidden={!front}
+              onClick={() => !front && setIndex(i)}
               style={{
+                ...layer,
                 background: `radial-gradient(120% 85% at 100% 100%, ${c}55 0%, ${c}14 38%, transparent 62%), linear-gradient(165deg, #202023 0%, #141416 55%, #0e0e10 100%)`,
               }}
             >
@@ -218,7 +235,7 @@ function HomeInner() {
 
       <div className="dots">
         {visible.map((b, i) => (
-          <button key={b.id} type="button" className={i === index ? 'on' : ''} onClick={() => goTo(i)} aria-label={b.name} />
+          <button key={b.id} type="button" className={i === index ? 'on' : ''} onClick={() => setIndex(i)} aria-label={b.name} />
         ))}
         <Link to="/akaun" className="dots__add" aria-label="Urus akaun">
           +
