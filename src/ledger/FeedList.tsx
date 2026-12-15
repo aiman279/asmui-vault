@@ -24,6 +24,7 @@ export function FeedRow({ item }: { item: FeedItem }) {
           <span className="row__meta" style={{ display: 'block' }}>
             Transfer · {localParts(x.occurred_at).time}
             {x.note ? ` · ${x.note}` : ''}
+            <PendingTag state={x.pending} />
           </span>
         </span>
         <span className="row__right faint">{money(x.amount)}</span>
@@ -46,6 +47,7 @@ export function FeedRow({ item }: { item: FeedItem }) {
           {t.source === 'auto' ? ' · auto' : ''}
           {t.exclude_from_reports ? ` · ${tr('tak dikira')}` : ''}
           {t.refund_of ? ` · ${tr('refund')}` : ''}
+          <PendingTag state={t.pending} />
         </span>
       </span>
       <span className={`row__right ${t.type === 'income' ? 'in' : 'out'}`}>
@@ -53,6 +55,15 @@ export function FeedRow({ item }: { item: FeedItem }) {
         {money(t.amount)}
       </span>
     </button>
+  )
+}
+
+function PendingTag({ state }: { state?: 'queued' | 'error' }) {
+  if (!state) return null
+  return state === 'error' ? (
+    <span style={{ color: 'var(--red)' }}> · ⚠ {tr('gagal dihantar')}</span>
+  ) : (
+    <span style={{ color: 'var(--amber)' }}> · ⏳ {tr('belum dihantar')}</span>
   )
 }
 

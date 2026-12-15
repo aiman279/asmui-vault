@@ -54,6 +54,8 @@ export interface Transaction {
   /** This income pays back that expense (a refund): counted off spending, not as income. */
   refund_of?: string | null
   payment_method?: PaymentMethod | null
+  /** Added offline and not sent yet ('error': the server refused it). Never stored. */
+  pending?: 'queued' | 'error'
 }
 
 export type PaymentMethod = 'cash' | 'qr' | 'card' | 'transfer'
@@ -80,6 +82,7 @@ export interface Transfer {
   occurred_at: string
   note: string
   source: TxSource
+  pending?: 'queued' | 'error'
 }
 
 export interface Rule {

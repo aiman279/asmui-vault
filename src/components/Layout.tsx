@@ -3,15 +3,25 @@ import { NavLink, Outlet } from 'react-router-dom'
 import { useEntry } from '../ledger/EntrySheet'
 import { useLedger } from '../ledger/useLedger'
 import { t } from '../ledger/i18n'
+import { dayLabel, localParts } from '../ledger/time'
 
 export function Layout() {
-  const { session, configured, reviewCount } = useLedger()
+  const { session, configured, reviewCount, offline, cachedAt, pendingCount, failedCount, refresh } = useLedger()
   const open = useEntry()
   const ready = configured && session
 
   return (
     <>
       <main className="app">
+        {ready && (offline || pendingCount > 0) ? (
+          <OfflineBar
+            offline={offline}
+            cachedAt={cachedAt}
+            pending={pendingCount}
+            failed={failedCount}
+            onRetry={() => void refresh()}
+          />
+        ) : null}
         <Outlet />
       </main>
       {ready ? (
@@ -28,6 +38,42 @@ export function Layout() {
         </nav>
       ) : null}
     </>
+  )
+}
+
+function OfflineBar({
+  offline,
+  cachedAt,
+  pending,
+  failed,
+  onRetry,
+}: {
+  offline: boolean
+  cachedAt: number | null
+  pending: number
+  failed: number
+  onRetry: () => void
+}) {
+  const parts: string[] = []
+  if (offline) {
+    parts.push('Offline')
+    if (cachedAt) {
+      const at = localParts(new Date(cachedAt).toISOString())
+      parts.push(t('data setakat {when}', { when: `${dayLabel(at.date)} ${at.time}` }))
+    }
+  }
+  const queued = pending - failed
+  if (queued > 0) parts.push(t('{n} belum dihantar', { n: queued }))
+  if (failed > 0) parts.push(t('{n} gagal dihantar, buka rekod untuk betulkan', { n: failed }))
+  return (
+    <div className={`banner ${failed > 0 ? 'banner--error' : 'banner--warn'} offline-bar`} role="status">
+      <span>{parts.join(' · ')}</span>
+      {!offline && pending > 0 ? (
+        <button type="button" className="offline-bar__retry" onClick={onRetry}>
+          {t('Hantar sekarang')}
+        </button>
+      ) : null}
+    </div>
   )
 }
 

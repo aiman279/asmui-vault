@@ -4,11 +4,22 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
-import { getSession, onSessionChange, rest, sbConfigured, type Session } from '../lib/sb'
-import { catLabel } from './i18n'
+import {
+  getNetState,
+  getSession,
+  isNetworkError,
+  onNetChange,
+  onSessionChange,
+  rest,
+  sbConfigured,
+  type Session,
+} from '../lib/sb'
+import { newId, readOutbox, writeOutbox, type OutboxItem } from './outbox'
+import { catLabel, t } from './i18n'
 import { monthKeyNow, monthRange } from './time'
 import type {
   Account,
@@ -68,11 +79,60 @@ interface LedgerValue {
   linkToTrip: (ids: string[], tripId: string | null) => Promise<unknown>
   loadLog: (limit?: number) => Promise<IngestLog[]>
   resolveLog: (id: string, patch?: Partial<IngestLog>) => Promise<unknown>
+  /** No network right now: data shown is the copy saved on the phone. */
+  offline: boolean
+  /** When that saved copy was taken (ms), while offline. */
+  cachedAt: number | null
+  /** New entries waiting to be sent. */
+  pendingCount: number
+  /** Of those, how many the server refused (need fixing or deleting). */
+  failedCount: number
 }
 
 const LedgerContext = createContext<LedgerValue | null>(null)
 
 const json = (body: unknown) => JSON.stringify(body)
+const OFFLINE_EDIT_MSG = 'Tiada internet. Perubahan ni tak disimpan — masa offline hanya rekod baru boleh ditambah.'
+/** Month entries are optional offline: a month never opened before just shows empty. */
+const orEmpty = <T,>(e: unknown): T[] => {
+  if (isNetworkError(e)) return []
+  throw e
+}
+
+function pendingTx(item: OutboxItem): Transaction {
+  const b = item.body as Partial<Transaction>
+  return {
+    counterparty: null,
+    subcategory_id: null,
+    exclude_from_reports: false,
+    raw: null,
+    note: '',
+    account_id: null,
+    category_id: 'other',
+    ...b,
+    id: item.id,
+    type: b.type ?? 'expense',
+    amount: Number(b.amount ?? 0),
+    occurred_at: b.occurred_at ?? item.queued_at,
+    source: 'manual',
+    pending: item.error ? 'error' : 'queued',
+  }
+}
+
+function pendingTransfer(item: OutboxItem): Transfer {
+  const b = item.body as Partial<Transfer>
+  return {
+    from_account_id: '',
+    to_account_id: '',
+    note: '',
+    ...b,
+    id: item.id,
+    amount: Number(b.amount ?? 0),
+    occurred_at: b.occurred_at ?? item.queued_at,
+    source: 'manual',
+    pending: item.error ? 'error' : 'queued',
+  }
+}
 
 export function LedgerProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(() => getSession())
@@ -80,21 +140,71 @@ export function LedgerProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [accounts, setAccounts] = useState<Account[]>([])
-  const [balances, setBalances] = useState<AccountBalance[]>([])
+  const [serverBalances, setBalances] = useState<AccountBalance[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [rules, setRules] = useState<Rule[]>([])
-  const [transactions, setTransactions] = useState<Transaction[]>([])
-  const [transfers, setTransfers] = useState<Transfer[]>([])
+  const [serverTx, setTransactions] = useState<Transaction[]>([])
+  const [serverTransfers, setTransfers] = useState<Transfer[]>([])
   const [reviewCount, setReviewCount] = useState(0)
   const [trips, setTrips] = useState<Trip[]>([])
 
+  const [net, setNet] = useState(getNetState)
+  const [outbox, setOutboxState] = useState<OutboxItem[]>(() => readOutbox(getSession()?.user.id))
+  const outboxRef = useRef(outbox)
+  const flushing = useRef<Promise<void> | null>(null)
+
   useEffect(() => onSessionChange(setSession), [])
+  useEffect(() => onNetChange(setNet), [])
+
+  const setOutbox = useCallback((items: OutboxItem[]) => {
+    outboxRef.current = items
+    writeOutbox(getSession()?.user.id, items)
+    setOutboxState(items)
+  }, [])
+
+  // Another account (or a new login) has its own outbox.
+  useEffect(() => {
+    const items = readOutbox(session?.user.id)
+    outboxRef.current = items
+    setOutboxState(items)
+  }, [session?.user.id])
+
+  /** Send queued entries in order. Stops at the first network error; keeps server errors on the item. */
+  const flush = useCallback(async () => {
+    if (!outboxRef.current.length) return
+    flushing.current ??= (async () => {
+      for (const item of [...outboxRef.current]) {
+        try {
+          await rest(`${item.kind === 'tx' ? 'transactions' : 'transfers'}?on_conflict=id`, {
+            method: 'POST',
+            headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' },
+            body: json({ ...item.body, id: item.id }),
+          })
+          setOutbox(outboxRef.current.filter((x) => x.id !== item.id))
+        } catch (e) {
+          if (isNetworkError(e)) break
+          const msg = e instanceof Error ? e.message : String(e)
+          setOutbox(outboxRef.current.map((x) => (x.id === item.id ? { ...x, error: msg } : x)))
+        }
+      }
+    })().finally(() => {
+      flushing.current = null
+    })
+    await flushing.current
+  }, [setOutbox])
+
+  const enqueue = useCallback(
+    (kind: OutboxItem['kind'], id: string, body: Record<string, unknown>) =>
+      setOutbox([...outboxRef.current, { id, kind, body: { ...body, source: 'manual' }, queued_at: new Date().toISOString() }]),
+    [setOutbox],
+  )
 
   const refresh = useCallback(async () => {
     if (!sbConfigured || !getSession()) return
     setLoading(true)
     setError(null)
     try {
+      await flush()
       const { from, to } = monthRange(month)
       const range = `occurred_at=gte.${encodeURIComponent(from)}&occurred_at=lt.${encodeURIComponent(to)}`
       const [acc, bal, cat, rul, tx, tr, rev, trp] = await Promise.all([
@@ -102,8 +212,8 @@ export function LedgerProvider({ children }: { children: ReactNode }) {
         rest<AccountBalance[]>('account_balances?select=*&order=sort.asc'),
         rest<Category[]>('categories?select=id,name,kind,parent_id,sort&order=sort.asc'),
         rest<Rule[]>('rules?select=*&order=priority.asc'),
-        rest<Transaction[]>(`transactions?select=*&${range}&order=occurred_at.desc`),
-        rest<Transfer[]>(`transfers?select=*&${range}&order=occurred_at.desc`),
+        rest<Transaction[]>(`transactions?select=*&${range}&order=occurred_at.desc`).catch(orEmpty<Transaction>),
+        rest<Transfer[]>(`transfers?select=*&${range}&order=occurred_at.desc`).catch(orEmpty<Transfer>),
         rest<{ id: string }[]>('ingest_log?select=id&status=eq.review&resolved=eq.false'),
         // trips table comes with migration 004; before that, just show no trips.
         rest<Trip[]>('trips?select=*&order=start_date.desc').catch(() => [] as Trip[]),
@@ -117,11 +227,11 @@ export function LedgerProvider({ children }: { children: ReactNode }) {
       setReviewCount(rev.length)
       setTrips(trp.map((x) => ({ ...x, budget: x.budget == null ? null : Number(x.budget), rate: x.rate == null ? null : Number(x.rate) })))
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(isNetworkError(e) ? t('Tiada internet, dan data ni belum pernah disimpan dalam phone.') : e instanceof Error ? e.message : String(e))
     } finally {
       setLoading(false)
     }
-  }, [month])
+  }, [month, flush])
 
   useEffect(() => {
     if (session) void refresh()
@@ -133,8 +243,76 @@ export function LedgerProvider({ children }: { children: ReactNode }) {
       if (document.visibilityState === 'visible' && getSession()) void refresh()
     }
     document.addEventListener('visibilitychange', onVisible)
-    return () => document.removeEventListener('visibilitychange', onVisible)
+    window.addEventListener('online', onVisible)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('online', onVisible)
+    }
   }, [refresh])
+
+  // While offline, check every 30s whether the connection is back.
+  useEffect(() => {
+    if (!net.offline && !outbox.length) return
+    const id = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && getSession()) void refresh()
+    }, 30_000)
+    return () => window.clearInterval(id)
+  }, [net.offline, outbox.length, refresh])
+
+  // Server data plus entries still waiting in the outbox.
+  const transactions = useMemo(() => {
+    const { from, to } = monthRange(month)
+    const lo = Date.parse(from)
+    const hi = Date.parse(to)
+    const have = new Set(serverTx.map((x) => x.id))
+    const extra = outbox
+      .filter((i) => i.kind === 'tx' && !have.has(i.id))
+      .map(pendingTx)
+      .filter((x) => {
+        const at = Date.parse(x.occurred_at)
+        return at >= lo && at < hi
+      })
+    if (!extra.length) return serverTx
+    return [...extra, ...serverTx].sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at))
+  }, [serverTx, outbox, month])
+
+  const transfers = useMemo(() => {
+    const { from, to } = monthRange(month)
+    const lo = Date.parse(from)
+    const hi = Date.parse(to)
+    const have = new Set(serverTransfers.map((x) => x.id))
+    const extra = outbox
+      .filter((i) => i.kind === 'transfer' && !have.has(i.id))
+      .map(pendingTransfer)
+      .filter((x) => {
+        const at = Date.parse(x.occurred_at)
+        return at >= lo && at < hi
+      })
+    if (!extra.length) return serverTransfers
+    return [...extra, ...serverTransfers].sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at))
+  }, [serverTransfers, outbox, month])
+
+  // Balances move with queued entries right away (any month).
+  const balances = useMemo(() => {
+    if (!outbox.length) return serverBalances
+    const delta = new Map<string, number>()
+    const add = (id: string | null | undefined, v: number) => {
+      if (id) delta.set(id, (delta.get(id) ?? 0) + v)
+    }
+    for (const item of outbox) {
+      if (item.kind === 'tx') {
+        const x = pendingTx(item)
+        add(x.account_id, x.type === 'income' ? x.amount : -x.amount)
+      } else {
+        const x = pendingTransfer(item)
+        add(x.from_account_id, -x.amount)
+        add(x.to_account_id, x.amount)
+      }
+    }
+    return serverBalances.map((b) =>
+      delta.has(b.id) ? { ...b, balance: Math.round((b.balance + delta.get(b.id)!) * 100) / 100 } : b,
+    )
+  }, [serverBalances, outbox])
 
   const feed = useMemo<FeedItem[]>(() => {
     const items: FeedItem[] = [
@@ -165,7 +343,7 @@ export function LedgerProvider({ children }: { children: ReactNode }) {
       try {
         out = await fn()
       } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e)
+        const msg = isNetworkError(e) ? t(OFFLINE_EDIT_MSG) : e instanceof Error ? e.message : String(e)
         setError(msg)
         throw e
       }
@@ -175,41 +353,95 @@ export function LedgerProvider({ children }: { children: ReactNode }) {
     [refresh],
   )
 
+  /** Edit an entry still in the outbox (no network needed). */
+  const editQueued = useCallback(
+    (id: string, data: Record<string, unknown>) => {
+      setOutbox(outboxRef.current.map((x) => (x.id === id ? { ...x, body: { ...x.body, ...data }, error: undefined } : x)))
+      void refresh()
+    },
+    [setOutbox, refresh],
+  )
+
+  const dropQueued = useCallback(
+    (id: string) => {
+      setOutbox(outboxRef.current.filter((x) => x.id !== id))
+      return Promise.resolve()
+    },
+    [setOutbox],
+  )
+
+  const isQueued = (id?: string) => Boolean(id && outboxRef.current.some((x) => x.id === id))
+
   const saveTransaction = useCallback(
-    (data: TxInput, id?: string) =>
-      run(async () => {
-        const rows = id
-          ? await rest<{ id: string }[]>(`transactions?id=eq.${id}`, { method: 'PATCH', body: json(data) })
-          : await rest<{ id: string }[]>('transactions', { method: 'POST', body: json({ ...data, source: 'manual' }) })
-        return rows?.[0]?.id ?? id ?? null
-      }),
-    [run],
+    (data: TxInput, id?: string): Promise<string | null> => {
+      if (id && isQueued(id)) {
+        editQueued(id, data)
+        return Promise.resolve(id)
+      }
+      return run(async () => {
+        if (id) {
+          const rows = await rest<{ id: string }[]>(`transactions?id=eq.${id}`, { method: 'PATCH', body: json(data) })
+          return rows?.[0]?.id ?? id
+        }
+        // New entry: give it its id now, so it can be queued and sent later without duplicates.
+        const nid = newId()
+        if (getNetState().offline || navigator.onLine === false) {
+          enqueue('tx', nid, data)
+          return nid
+        }
+        try {
+          await rest('transactions', { method: 'POST', body: json({ ...data, id: nid, source: 'manual' }) })
+        } catch (e) {
+          if (!isNetworkError(e)) throw e
+          enqueue('tx', nid, data)
+        }
+        return nid
+      })
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [run, editQueued, enqueue],
   )
 
   const deleteTransaction = useCallback(
-    (id: string) => run(() => rest(`transactions?id=eq.${id}`, { method: 'DELETE' })),
-    [run],
+    (id: string) => (isQueued(id) ? dropQueued(id) : run(() => rest(`transactions?id=eq.${id}`, { method: 'DELETE' }))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [run, dropQueued],
   )
 
   const saveTransfer = useCallback(
-    (data: TransferInput, id?: string) =>
-      run(() =>
-        id
-          ? rest(`transfers?id=eq.${id}`, { method: 'PATCH', body: json(data) })
-          : rest('transfers', { method: 'POST', body: json({ ...data, source: 'manual' }) }),
-      ),
-    [run],
+    (data: TransferInput, id?: string): Promise<unknown> => {
+      if (id && isQueued(id)) {
+        editQueued(id, data)
+        return Promise.resolve(id)
+      }
+      return run(async () => {
+        if (id) return rest(`transfers?id=eq.${id}`, { method: 'PATCH', body: json(data) })
+        const nid = newId()
+        if (getNetState().offline || navigator.onLine === false) return enqueue('transfer', nid, data)
+        try {
+          await rest('transfers', { method: 'POST', body: json({ ...data, id: nid, source: 'manual' }) })
+        } catch (e) {
+          if (!isNetworkError(e)) throw e
+          enqueue('transfer', nid, data)
+        }
+        return nid
+      })
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [run, editQueued, enqueue],
   )
 
   const deleteTransfer = useCallback(
-    (id: string) => run(() => rest(`transfers?id=eq.${id}`, { method: 'DELETE' })),
-    [run],
+    (id: string) => (isQueued(id) ? dropQueued(id) : run(() => rest(`transfers?id=eq.${id}`, { method: 'DELETE' }))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [run, dropQueued],
   )
 
   const convertToTransfer = useCallback(
     (tx: Transaction, otherAccountId: string) =>
       run(async () => {
         if (!tx.account_id) throw new Error('Rekod ni tiada akaun')
+        if (tx.pending === 'queued') throw new Error(t('Tunggu rekod ni dihantar dulu.'))
         const from = tx.type === 'expense' ? tx.account_id : otherAccountId
         const to = tx.type === 'expense' ? otherAccountId : tx.account_id
         await rest('transfers', {
@@ -223,9 +455,11 @@ export function LedgerProvider({ children }: { children: ReactNode }) {
             source: 'manual',
           }),
         })
-        await rest(`transactions?id=eq.${tx.id}`, { method: 'DELETE' })
+        if (isQueued(tx.id)) await dropQueued(tx.id)
+        else await rest(`transactions?id=eq.${tx.id}`, { method: 'DELETE' })
       }),
-    [run],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [run, dropQueued],
   )
 
   const saveAccount = useCallback(
@@ -325,6 +559,10 @@ export function LedgerProvider({ children }: { children: ReactNode }) {
     linkToTrip,
     loadLog,
     resolveLog,
+    offline: net.offline,
+    cachedAt: net.cachedAt,
+    pendingCount: outbox.length,
+    failedCount: outbox.filter((x) => x.error).length,
   }
 
   return <LedgerContext.Provider value={value}>{children}</LedgerContext.Provider>

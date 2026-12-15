@@ -95,6 +95,13 @@ export async function signUp(email: string, password: string): Promise<'signed-i
 }
 
 export function signOut(): void {
+  // Drop the offline copy of this account's data from the phone.
+  try {
+    for (const k of JSON.parse(localStorage.getItem('sidecash-cache-index') ?? '[]') as string[]) localStorage.removeItem(k)
+    localStorage.removeItem('sidecash-cache-index')
+  } catch {
+    /* ignore */
+  }
   setSession(null)
 }
 
@@ -118,22 +125,129 @@ async function ensureFresh(force = false): Promise<string> {
   return session!.access_token
 }
 
+// ───────────── Offline support ─────────────
+// Every successful GET is kept in localStorage. When the network is down, rest() answers GETs from that
+// copy, so the app still shows the last data it saw. Writes still need the network (useLedger queues new
+// entries in its own outbox).
+
+/** Thrown when there is no network (or it timed out), as opposed to an error from the server. */
+export class OfflineError extends Error {
+  constructor() {
+    super('Tiada internet')
+    this.name = 'OfflineError'
+  }
+}
+
+export function isNetworkError(e: unknown): boolean {
+  if (e instanceof OfflineError) return true
+  if (e instanceof TypeError) return true // fetch() rejects with TypeError when there is no connection
+  return e instanceof DOMException && (e.name === 'AbortError' || e.name === 'TimeoutError' || e.name === 'NetworkError')
+}
+
+export interface NetState {
+  offline: boolean
+  /** Oldest saved copy shown while offline (ms since epoch), or null. */
+  cachedAt: number | null
+}
+
+let net: NetState = { offline: false, cachedAt: null }
+const netListeners = new Set<(s: NetState) => void>()
+
+function setNet(next: NetState) {
+  if (next.offline === net.offline && next.cachedAt === net.cachedAt) return
+  net = next
+  netListeners.forEach((fn) => fn(net))
+}
+
+export function getNetState(): NetState {
+  return net
+}
+
+export function onNetChange(fn: (s: NetState) => void): () => void {
+  netListeners.add(fn)
+  return () => netListeners.delete(fn)
+}
+
+const CACHE_INDEX = 'sidecash-cache-index'
+const CACHE_MAX = 80
+const CACHE_SKIP = /^receipts/ // receipt photos are big; never kept offline
+
+const cacheKey = (path: string) => `sidecash-cache:${session?.user.id ?? 'anon'}:${path}`
+
+function readIndex(): string[] {
+  try {
+    return JSON.parse(localStorage.getItem(CACHE_INDEX) ?? '[]') as string[]
+  } catch {
+    return []
+  }
+}
+
+function cachePut(path: string, text: string) {
+  if (CACHE_SKIP.test(path) || text.length > 500_000) return
+  const key = cacheKey(path)
+  const value = JSON.stringify({ at: Date.now(), text })
+  let index = readIndex().filter((k) => k !== key)
+  index.push(key)
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      while (index.length > CACHE_MAX) localStorage.removeItem(index.shift()!)
+      localStorage.setItem(key, value)
+      localStorage.setItem(CACHE_INDEX, JSON.stringify(index))
+      return
+    } catch {
+      // Storage full: drop the older half and try once more.
+      const drop = index.splice(0, Math.floor(index.length / 2))
+      drop.filter((k) => k !== key).forEach((k) => localStorage.removeItem(k))
+    }
+  }
+}
+
+function cacheGet(path: string): { at: number; text: string } | null {
+  try {
+    const raw = localStorage.getItem(cacheKey(path))
+    return raw ? (JSON.parse(raw) as { at: number; text: string }) : null
+  } catch {
+    return null
+  }
+}
+
+const TIMEOUT_MS = 15_000
+
 /** Call PostgREST: rest('transactions?select=*&order=occurred_at.desc') */
 export async function rest<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
-  const call = async (token: string) =>
-    fetch(`${URL_BASE}/rest/v1/${path}`, {
-      ...init,
-      headers: {
-        apikey: ANON_KEY,
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-        Prefer: 'return=representation',
-        ...(init.headers ?? {}),
-      },
-    })
-  let res = await call(await ensureFresh())
-  if (res.status === 401) res = await call(await ensureFresh(true)) // token expired early: refresh once and retry
-  const text = await res.text()
+  const isGet = !init.method || init.method.toUpperCase() === 'GET'
+  const call = async (token: string) => {
+    const ctrl = new AbortController()
+    const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS)
+    try {
+      return await fetch(`${URL_BASE}/rest/v1/${path}`, {
+        ...init,
+        signal: init.signal ?? ctrl.signal,
+        headers: {
+          apikey: ANON_KEY,
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          Prefer: 'return=representation',
+          ...(init.headers ?? {}),
+        },
+      })
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  let res: Response
+  let text: string
+  try {
+    res = await call(await ensureFresh())
+    if (res.status === 401) res = await call(await ensureFresh(true)) // token expired early: refresh once and retry
+    text = await res.text()
+  } catch (e) {
+    if (!isNetworkError(e) && navigator.onLine !== false) throw e
+    const saved = isGet ? cacheGet(path) : null
+    setNet({ offline: true, cachedAt: saved ? Math.min(saved.at, net.cachedAt ?? saved.at) : net.cachedAt })
+    if (saved) return (saved.text ? JSON.parse(saved.text) : null) as T
+    throw new OfflineError()
+  }
   if (!res.ok) {
     let msg = text
     try {
@@ -143,6 +257,8 @@ export async function rest<T = unknown>(path: string, init: RequestInit = {}): P
     }
     throw new Error(msg || `Ralat ${res.status}`)
   }
+  setNet({ offline: false, cachedAt: null })
+  if (isGet) cachePut(path, text)
   return (text ? JSON.parse(text) : null) as T
 }
 
