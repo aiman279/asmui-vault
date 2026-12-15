@@ -1,31 +1,25 @@
-# asmui-vault — Project Instructions
+# asmui-vault — Sidecash
 
-Root workspace rules in the parent CLAUDE.md also apply. This file adds project-specific context only.
-
-## Overview
-Personal finance web app (package name `aflow`) with calculations, insights, charts, light/dark theme, and multi-language support. Installable as a PWA.
+Personal money tracker (formerly A.FLOW) for one user in Malaysia (RM, Malaysia time). Replaces the Belanje app.
+Live: https://asmui-vault-three.vercel.app — Vercel project `asmui-vault`, deploys automatically from `main` on GitHub.
 
 ## Stack
-React 19, TypeScript ~6.0, Vite 8, React Router 7, vite-plugin-pwa. Linting with oxlint (not ESLint). npm.
+React 19 + TypeScript + Vite 8 PWA (vite-plugin-pwa), React Router 7. Supabase (Postgres + Auth) over plain REST, no supabase-js
+(`src/lib/sb.ts`). Vercel functions in `api/`. Linting with oxlint. npm. No test runner: verify with `npm run build` (runs `tsc -b`).
 
-## Commands
-- `npm run dev`, `npm run build` (`tsc -b` then `vite build`), `npm run lint` (oxlint), `npm run preview`
-- `npm run deploy` runs `vercel --prod` and goes straight to production. Never run it without explicit approval.
-- No test runner. Verify with build and lint, and say so when reporting.
+## Layout
+- `src/ledger/` — the app: `useLedger.tsx` (data), `goals.ts`, `EntrySheet.tsx`, `FilterSheet.tsx`, `i18n.ts` (EN default, BM;
+  keys are the BM text, add an EN entry for every new string), `pages/` (Home, Transactions, Goals, Travel, Insights, Driver, More…).
+- `api/ingest.ts` — bank notifications from an iOS Shortcut (parser in `api/_lib/parse.ts`), own-transfer matching, auto-paying bills.
+- `api/cron.ts` — daily 9am MYT: recurring entries + push reminders (`api/_lib/webpush.ts`, `api/_lib/due.ts`).
+- `api/mcp.ts` — the Sidecash connector for Claude (MCP over HTTP, `?key=MCP_TOKEN`).
+- `api/scan.ts`, `api/statement.ts` — AI receipt/statement reading; hidden in the app unless ANTHROPIC_API_KEY is set (owner chose not to pay).
+- `supabase/` — `schema.sql`, `seed_belanje.sql`, `migration_00N_*.sql`. New tables or columns = a new numbered migration the owner runs
+  in the Supabase SQL Editor BEFORE deploying code that needs it (say so clearly).
 
-## Structure
-- `src/utils/`: calculations, insights, format, v15, grab
-- `src/hooks/`: useFinance, useLanguage, useTheme
-- `src/components/`: Layout, charts and cards (PieChart, MiniBars, StatCard, ProgressBar, ...), toggles
-- `src/i18n/`, `src/data/`, `src/pages/`, `src/types.ts`, `src/constants.ts`
-
-## Conventions
-- Keep money and finance calculations in `src/utils/calculations.ts`, not in components. Treat changes there as high-risk and double-check results.
-- User-facing text goes through `src/i18n/`; do not hardcode strings.
-- Follow existing patterns; do not add dependencies without approval.
-
-## Deployment
-Vercel (`vercel.json`). Deploy only when the owner explicitly asks; that request counts as approval.
-
-## Repository and secrets
-Own Git repo, remote `origin` on GitHub. No `.env` files present.
+## Rules
+- Deploy = push to `main` (Vercel builds it). Only when the owner asks; that request counts as approval.
+- Never commit secrets. Env vars live in Vercel (SUPABASE_*, VITE_SUPABASE_*, INGEST_TOKEN, INGEST_USER_ID, OWNER_NAMES, MCP_TOKEN,
+  CRON_SECRET, VAPID_*).
+- Banks that don't notify money in: MAE (Maybank) and AEON QR payments — see `no_incoming_alerts` and own-transfer logic in ingest.
+- Keep note / sender names as the bank wrote them.

@@ -219,6 +219,11 @@ export async function POST(request: Request): Promise<Response> {
     const skip = findSkipRule(rules, app, parsed.text)
     if (skip) return await log('skipped', `Peraturan: ${skip.name || 'skip'}`, { parsed })
 
+    // Marketing pushes ("use code TELE8 … RM20 cashback") mention RM amounts but are not transactions.
+    const PROMO_RE = /\b(use (?:the )?code|promo ?code|kod promo|voucher code|gets you rm|stand a chance|limited time|%\s*off|enjoy up to|claim (?:your|now))\b/i
+    const TX_RE = /\b(successful(?:ly)?|berjaya|received|diterima|paid|dibayar|transferred|credited|debited|deducted)\b/i
+    if (PROMO_RE.test(parsed.text) && !TX_RE.test(parsed.text)) return await log('skipped', 'Promosi, bukan transaksi', { parsed })
+
     if (!parsed.amount) return await log('skipped', 'Bukan transaksi (tiada amaun RM)', { parsed })
 
     const account = matchAccount(app, accounts)
