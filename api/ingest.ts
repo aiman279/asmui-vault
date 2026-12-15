@@ -223,6 +223,9 @@ export async function POST(request: Request): Promise<Response> {
     const PROMO_RE = /\b(use (?:the )?code|promo ?code|kod promo|voucher code|gets you rm|stand a chance|limited time|%\s*off|enjoy up to|claim (?:your|now))\b/i
     const TX_RE = /\b(successful(?:ly)?|berjaya|received|diterima|paid|dibayar|transferred|credited|debited|deducted)\b/i
     if (PROMO_RE.test(parsed.text) && !TX_RE.test(parsed.text)) return await log('skipped', 'Promosi, bukan transaksi', { parsed })
+    // TNG GO+ cash-in / cash-out moves money inside TNG (eWallet <-> GO+): not spending or income.
+    if (/\bcash(?:ed)?[ -]?(?:in|out)\b.{0,60}?\bgo\+|\bgo\+.{0,60}?\b(?:cash(?:ed)?[ -]?(?:in|out)|withdraw(?:n|al)?)\b/i.test(parsed.text))
+      return await log('skipped', 'Pindahan dalam TNG (GO+), bukan transaksi', { parsed })
 
     if (!parsed.amount) return await log('skipped', 'Bukan transaksi (tiada amaun RM)', { parsed })
 
