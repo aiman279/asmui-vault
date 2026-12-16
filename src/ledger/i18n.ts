@@ -109,6 +109,8 @@ const EN: Record<string, string> = {
   Bersih: 'Net',
   'Tiada rekod untuk tapisan ni.': 'No entries for this filter.',
   'Tiada rekod.': 'No entries.',
+  // wallet cards
+  '{a} boleh guna · {w} nilai bersih': '{a} available · {w} net worth',
   // offline mode
   'data setakat {when}': 'data as of {when}',
   '{n} belum dihantar': '{n} not sent yet',

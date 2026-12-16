@@ -2058,3 +2058,325 @@ a.row:active {
   color: var(--muted);
   cursor: pointer;
 }
+
+/* ───────── wallet cards (Home deck + Accounts list) ───────── */
+.wcard {
+  position: relative;
+  overflow: hidden;
+  border-radius: 22px;
+  padding: 15px 17px;
+  min-height: 130px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  background: linear-gradient(150deg, var(--c1) 0%, var(--c2) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 14px 32px rgba(0, 0, 0, 0.5);
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Big soft ring on the right, like a printed card. */
+.wcard::before {
+  content: '';
+  position: absolute;
+  width: 72%;
+  aspect-ratio: 1;
+  right: -26%;
+  top: -14%;
+  border-radius: 50%;
+  border: 28px solid rgba(255, 255, 255, 0.13);
+  pointer-events: none;
+}
+
+.wcard--light-ink::before {
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+.wcard > * {
+  position: relative;
+}
+
+.wcard--big {
+  padding: 20px;
+  min-height: 212px;
+  border-radius: 24px;
+}
+
+.wcard__head {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.wcard__logo {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  background: rgba(0, 0, 0, 0.14);
+}
+
+.wcard--big .wcard__logo {
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+}
+
+.wcard__titles {
+  flex: 1;
+  min-width: 0;
+}
+
+.wcard__name {
+  display: block;
+  font-weight: 650;
+  font-size: 1rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wcard__type {
+  display: block;
+  font-size: 0.78rem;
+  opacity: 0.68;
+}
+
+.wcard__bottom {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.wcard__label {
+  display: block;
+  font-size: 0.74rem;
+  opacity: 0.7;
+}
+
+.wcard__bal {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 1.65rem;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.wcard--big .wcard__bal {
+  font-size: 2.15rem;
+}
+
+.wcard__bal small {
+  font-size: 0.95rem;
+  font-weight: 650;
+}
+
+.wcard__cents {
+  margin-left: -4px;
+  font-size: 0.68em;
+  opacity: 0.75;
+}
+
+.wcard__flow {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  opacity: 0.8;
+  font-variant-numeric: tabular-nums;
+}
+
+.wcard__btn,
+.wcard__chip {
+  flex: none;
+  border: 0;
+  border-radius: 999px;
+  padding: 6px 11px;
+  background: rgba(0, 0, 0, 0.16);
+  color: inherit;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+
+.wcard__chip {
+  padding: 4px 9px;
+  font-size: 0.72rem;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+/* Home deck: the cards themselves only carry position + motion here. */
+.deck {
+  margin-right: 0;
+  margin-left: 30px;
+}
+
+.acard {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+  transition: transform 0.75s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.6s ease;
+  will-change: transform;
+}
+
+/* Accounts: cards deal out of one stack into a list (bottom card first). */
+.wlist {
+  display: flex;
+  flex-direction: column;
+  gap: 12px; /* card 130px + gap 12px = STEP in AccountsPage */
+}
+
+.wlist__card {
+  height: 130px;
+  cursor: pointer;
+  animation: wallet-deal 0.72s cubic-bezier(0.2, 0.85, 0.25, 1) both;
+  animation-delay: var(--delay, 0ms);
+  transition: transform 0.2s ease;
+}
+
+.wlist__card:active {
+  transform: scale(0.98);
+}
+
+@keyframes wallet-deal {
+  from {
+    transform: translateY(var(--from, 0)) scale(calc(1 - var(--i, 0) * 0.02));
+  }
+  to {
+    transform: none;
+  }
+}
+
+/* Home: big total + a mini stack of account colours (opens Accounts). */
+.hero {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 2px 0;
+}
+
+.hero__label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.hero__num {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 2.3rem;
+  font-weight: 650;
+  letter-spacing: -0.035em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.hero__num small {
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.hero__num.neg {
+  color: var(--red);
+}
+
+.hero__cents {
+  margin-left: -4px;
+  font-size: 1.35rem;
+  color: var(--muted);
+}
+
+.mini-stack {
+  position: relative;
+  flex: none;
+  width: 64px;
+  height: 56px;
+}
+
+.mini-stack span {
+  position: absolute;
+  bottom: 0;
+  width: 34px;
+  border-radius: 9px;
+  box-shadow: -3px 0 8px rgba(0, 0, 0, 0.45);
+  transition: transform 0.25s ease;
+}
+
+.mini-stack:active span {
+  transform: translateX(-3px);
+}
+
+/* Month summary under the quick buttons. */
+.stat-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding: 2px;
+}
+
+.stat-strip > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.stat-strip > div + div {
+  border-left: 1px solid var(--line);
+  padding-left: 10px;
+}
+
+.stat-strip span {
+  font-size: 0.74rem;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stat-strip strong {
+  font-size: 0.98rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-strip .in {
+  color: var(--green);
+}
+
+.stat-strip .out {
+  color: var(--red);
+}
+
+.pill-add {
+  border: 0;
+  border-radius: 999px;
+  padding: 7px 14px;
+  background: #d8f34a;
+  color: #111;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 650;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wlist__card {
+    animation: none;
+  }
+}

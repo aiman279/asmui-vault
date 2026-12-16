@@ -2,13 +2,10 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
 import { displayName } from '../../lib/sb'
 import { useEntry } from '../EntrySheet'
-import { autoLogo, LogoTile } from '../BankPicker'
 import { FeedRow } from '../FeedList'
 import { Icon, type IconName } from '../icons'
-import { accountMeta } from '../meta'
-import { round2 } from '../stats'
+import { monthTotals, round2 } from '../stats'
 import { monthKeyNow, monthLabel } from '../time'
-import type { AccountBalance } from '../types'
 import { ErrorBanner, LedgerGate, money } from '../ui'
 import { useLedger } from '../useLedger'
 import { lang, t } from '../i18n'
@@ -16,25 +13,9 @@ import { ReconcileSheet } from '../Reconcile'
 import { useAiAvailable } from '../scan'
 import { billDue, loanNextDue, useGoals } from '../goals'
 import { nowParts } from '../time'
+import { cardColor, WalletCard } from '../WalletCard'
 
 const HIDE_KEY = 'sidecash-hide-balance'
-
-// Brand-ish colour per account name (falls back to account type).
-function accountColor(b: AccountBalance): string {
-  const n = b.name.toLowerCase()
-  if (n.includes('cimb')) return '#d2232a'
-  if (n.includes('aeon')) return '#b5179e'
-  if (n.includes('maybank') || n.includes('mae')) return '#f2b705'
-  if (n.includes('tng') || n.includes('touch')) return '#1f6feb'
-  if (n.includes('bsn')) return '#2a9d8f'
-  if (n.includes('rhb')) return '#1d4ed8'
-  if (n.includes('public')) return '#c1121f'
-  if (n.includes('kwsp') || n.includes('epf')) return '#0f9d58'
-  if (n.includes('asb')) return '#e0a100'
-  return accountMeta(b.type).tone
-}
-
-const TYPE_LABEL: Record<string, string> = { bank: 'Bank', ewallet: 'E-wallet', cash: t('Tunai'), credit: t('Kad kredit'), investment: t('Simpanan') }
 
 /** Bills and instalments due in the next 3 days (or overdue this month) and not yet paid. */
 function DueSoon() {
@@ -92,7 +73,7 @@ export function HomePage() {
 }
 
 function HomeInner() {
-  const { balances, transactions, feed, reviewCount, month, setMonth } = useLedger()
+  const { balances, transactions, reportTransactions, feed, reviewCount, month, setMonth } = useLedger()
   const open = useEntry()
   const [hidden, setHidden] = useState(() => {
     try {
@@ -119,6 +100,7 @@ function HomeInner() {
   const visible = balances.filter((b) => !b.archived)
   const total = visible.filter((b) => b.in_total !== false).reduce((s, b) => s + b.balance, 0)
   const current = visible[Math.min(index, visible.length - 1)]
+  const totals = useMemo(() => monthTotals(reportTransactions), [reportTransactions])
   const name = displayName()
 
   const perAccount = useMemo(() => {
@@ -266,12 +248,31 @@ function HomeInner() {
       <ErrorBanner />
       <DueSoon />
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 2px' }}>
-        <span className="muted">{t('Jumlah baki')}</span>
-        <strong style={{ fontSize: '1.2rem', fontVariantNumeric: 'tabular-nums' }}>{fmt(round2(total))}</strong>
-        <button type="button" className="eye" onClick={toggleHidden} aria-label={hidden ? t('Tunjuk baki') : t('Sorok baki')}>
-          <Icon name={hidden ? 'eyeOff' : 'eye'} size={18} />
-        </button>
+      <div className="hero">
+        <div>
+          <div className="hero__label">
+            {t('Jumlah baki')}
+            <button type="button" className="eye" onClick={toggleHidden} aria-label={hidden ? t('Tunjuk baki') : t('Sorok baki')}>
+              <Icon name={hidden ? 'eyeOff' : 'eye'} size={16} />
+            </button>
+          </div>
+          <div className={`hero__num${total < 0 ? ' neg' : ''}`}>
+            {hidden ? (
+              'RM ••••'
+            ) : (
+              <>
+                <small>{total < 0 ? '−RM' : 'RM'}</small>
+                {Math.floor(Math.abs(round2(total))).toLocaleString('en-MY')}
+                <span className="hero__cents">.{Math.abs(round2(total)).toFixed(2).split('.')[1]}</span>
+              </>
+            )}
+          </div>
+        </div>
+        <Link to="/akaun" className="mini-stack" aria-label={t('Urus akaun')}>
+          {visible.slice(0, 4).map((b, i) => (
+            <span key={b.id} style={{ background: cardColor(b), right: i * 9, zIndex: 4 - i, height: 56 - i * 6 }} />
+          ))}
+        </Link>
       </div>
 
       <div className="quick">
@@ -300,6 +301,21 @@ function HomeInner() {
         </label> : null}
       </div>
 
+      <div className="stat-strip">
+        <div>
+          <span>{month === monthKeyNow() ? t('Masuk bulan ni') : `${t('Masuk')} · ${monthLabel(month)}`}</span>
+          <strong className="in">{fmt(totals.income)}</strong>
+        </div>
+        <div>
+          <span>{month === monthKeyNow() ? t('Keluar bulan ni') : `${t('Keluar')} · ${monthLabel(month)}`}</span>
+          <strong className="out">{fmt(totals.expense)}</strong>
+        </div>
+        <div>
+          <span>{t('Bersih')}</span>
+          <strong className={totals.net < 0 ? 'out' : ''}>{fmt(totals.net)}</strong>
+        </div>
+      </div>
+
       <div
         ref={deckRef}
         className={`deck${dragging || moving ? ' dragging' : ''}`}
@@ -322,86 +338,52 @@ function HomeInner() {
               pointerEvents: 'none',
             }
           } else {
+            // Cards waiting behind peek out on the left as coloured edges (wallet stack).
             const r = Math.min(rel, 3)
             layer = {
-              transform: `translateX(${r * 14}px) scale(${1 - r * 0.06})`,
+              transform: `translateX(${-r * 13}px) scale(${1 - r * 0.07})`,
               zIndex: count - i,
-              opacity: rel > 2.5 ? 0 : 1,
-              filter: `brightness(${1 - Math.min(r, 2) * 0.22})`,
+              opacity: rel > 2.6 ? 0 : 1,
               pointerEvents: front ? undefined : 'none',
             }
           }
-          const c = accountColor(b)
           const m = perAccount.get(b.id) ?? { income: 0, spent: 0 }
-          const meta = accountMeta(b.type)
-          const [whole, cents] = Math.abs(b.balance).toFixed(2).split('.')
           return (
-            <div
+            <WalletCard
               key={b.id}
+              account={b}
+              big
+              hidden={hidden}
               className="acard"
-              aria-hidden={!front}
+              ariaHidden={!front}
+              style={layer}
               onClick={() => !front && !dragging && !moving && goTo(i)}
-              style={{
-                ...layer,
-                background: `radial-gradient(120% 85% at 100% 100%, ${c}55 0%, ${c}14 38%, transparent 62%), linear-gradient(165deg, #202023 0%, #141416 55%, #0e0e10 100%)`,
+              onBalance={(e) => {
+                if (!front || dragging) return
+                e.stopPropagation()
+                setFixing(b.id)
               }}
-            >
-              <div className="acard__head">
-                <span className="acard__logo" style={{ color: c }}>
-                  {b.logo_url || autoLogo(b.name) ? (
-                    <LogoTile src={b.logo_url || autoLogo(b.name)} name={b.name} color={c} size={44} />
-                  ) : b.type === 'bank' ? (
-                    <span className="acard__mono">{b.name.replace(/bank/i, '').trim().slice(0, 2).toUpperCase()}</span>
-                  ) : (
-                    <Icon name={meta.icon} size={20} />
-                  )}
-                </span>
-                <span style={{ flex: 1 }}>
-                  <span className="acard__name">{b.name}</span>
-                  <span className="acard__type">
-                    {TYPE_LABEL[b.type] ?? b.type}
-                    {b.in_total !== false ? '' : ` · ${t('tak dikira dalam jumlah')}`}
-                  </span>
-                </span>
-                {b.type === 'investment' ? (
+              extra={
+                b.type === 'investment' ? (
                   <button
                     type="button"
-                    className="acard__action"
-                    onClick={() => open({ mode: 'new', kind: 'income', accountId: b.id, category: 'caruman_kwsp', note: t('Caruman KWSP') })}
+                    className="wcard__btn"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      open({ mode: 'new', kind: 'income', accountId: b.id, category: 'caruman_kwsp', note: t('Caruman KWSP') })
+                    }}
                   >
                     {t('+ Caruman')}
                   </button>
-                ) : null}
-              </div>
-              <div
-                className={`acard__bal${b.balance < 0 ? ' neg' : ''}`}
-                onClick={(e) => {
-                  if (!front || dragging) return
-                  e.stopPropagation()
-                  setFixing(b.id)
-                }}
-              >
-                <small>{b.balance < 0 ? '−RM' : 'RM'}</small>
-                {hidden ? (
-                  '••••'
-                ) : (
-                  <>
-                    {Number(whole).toLocaleString('en-MY')}
-                    <span className="cents">.{cents}</span>
-                  </>
-                )}
-              </div>
-              <div className="acard__foot">
-                <div>
-                  <span className="acard__label">{t('Masuk bulan ni')}</span>
-                  <span className="acard__num">{fmt(round2(m.income))}</span>
-                </div>
-                <div>
-                  <span className="acard__label">{t('Keluar bulan ni')}</span>
-                  <span className="acard__num">{fmt(round2(m.spent))}</span>
-                </div>
-              </div>
-            </div>
+                ) : null
+              }
+              foot={
+                <span className="wcard__flow">
+                  <span>↓ {fmt(round2(m.income))}</span>
+                  <span>↑ {fmt(round2(m.spent))}</span>
+                </span>
+              }
+            />
           )
         })}
       </div>

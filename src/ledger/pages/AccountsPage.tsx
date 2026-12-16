@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type CSSProperties, type FormEvent } from 'react'
 import { autoLogo, BankPicker, LogoTile } from '../BankPicker'
 import { Badge } from '../icons'
 import { accountMeta } from '../meta'
@@ -7,6 +7,7 @@ import { ErrorBanner, LedgerGate, money, Sheet, Top } from '../ui'
 import { useLedger } from '../useLedger'
 import { t } from '../i18n'
 import { ReconcileSheet } from '../Reconcile'
+import { WalletCard } from '../WalletCard'
 
 const TYPE_LABEL: Record<AccountType, string> = {
   bank: 'Bank',
@@ -29,7 +30,12 @@ function AccountsInner() {
   const [editing, setEditing] = useState<Account | 'new' | null>(null)
   const [fixing, setFixing] = useState<string | null>(null)
   const bal = (id: string) => balances.find((b) => b.id === id)?.balance ?? 0
-  const total = balances.filter((b) => !b.archived && b.in_total !== false).reduce((s, b) => s + b.balance, 0)
+  const live = accounts.filter((a) => !a.archived)
+  const archived = accounts.filter((a) => a.archived)
+  const available = live.filter((a) => a.in_total !== false).reduce((s, a) => s + bal(a.id), 0)
+  const worth = live.reduce((s, a) => s + bal(a.id), 0)
+  // Each card deals out of one stack into its place in the list, the bottom card first.
+  const STEP = 142 // card height + gap, keep in sync with .wlist in index.css
 
   return (
     <div className="stack">
@@ -37,43 +43,58 @@ function AccountsInner() {
         title={t('Akaun')}
         back
         action={
-          <button type="button" className="link" onClick={() => setEditing('new')}>
+          <button type="button" className="pill-add" onClick={() => setEditing('new')}>
             {t('+ Tambah')}
           </button>
         }
       />
+      <p className="faint small" style={{ marginTop: -8 }}>
+        {t('{a} boleh guna · {w} nilai bersih', { a: money(available), w: money(worth) })}
+      </p>
       <ErrorBanner />
-      <div className="card card--flush">
-        <div className="list">
-          {accounts.map((a) => (
-            <button key={a.id} type="button" className="row" onClick={() => setEditing(a)} style={{ opacity: a.archived ? 0.5 : 1 }}>
-              {a.logo_url || autoLogo(a.name) ? (
-                <LogoTile src={a.logo_url || autoLogo(a.name)} name={a.name} color={accountMeta(a.type).tone} size={38} />
-              ) : (
-                <Badge name={accountMeta(a.type).icon} tone={accountMeta(a.type).tone} />
-              )}
-              <span className="row__main">
-                <span className="row__title" style={{ display: 'block' }}>
-                  {a.name}
-                  {a.archived ? ` ${t('(arkib)')}` : ''}
-                </span>
-                <span className="row__meta" style={{ display: 'block' }}>
-                  {TYPE_LABEL[a.type]}
-                  {a.in_total !== false ? '' : ` · ${t('tak dikira dalam jumlah')}`}
-                  {a.notify_apps.length ? ` · ${t('auto: {apps}', { apps: a.notify_apps.join(', ') })}` : ''}
-                </span>
-              </span>
-              <span className={`row__right${bal(a.id) < 0 ? ' neg' : ''}`}>{money(bal(a.id))}</span>
-            </button>
-          ))}
-        </div>
+      <div className="wlist">
+        {live.map((a, i) => (
+          <WalletCard
+            key={a.id}
+            account={{ ...a, balance: bal(a.id) }}
+            className="wlist__card"
+            onClick={() => setEditing(a)}
+            style={
+              {
+                '--from': `${-i * STEP}px`,
+                '--i': i,
+                '--delay': `${(live.length - 1 - i) * 95}ms`,
+                zIndex: i + 1,
+              } as CSSProperties
+            }
+            foot={a.notify_apps.length ? <span className="wcard__chip">auto</span> : null}
+          />
+        ))}
       </div>
-      <div className="card">
-        <div className="kv kv--total">
-          <span>{t('Jumlah baki')}</span>
-          <span>{money(total)}</span>
+      {archived.length ? (
+        <div className="card card--flush">
+          <div className="list">
+            {archived.map((a) => (
+              <button key={a.id} type="button" className="row" onClick={() => setEditing(a)} style={{ opacity: 0.55 }}>
+                {a.logo_url || autoLogo(a.name) ? (
+                  <LogoTile src={a.logo_url || autoLogo(a.name)} name={a.name} color={accountMeta(a.type).tone} size={38} />
+                ) : (
+                  <Badge name={accountMeta(a.type).icon} tone={accountMeta(a.type).tone} />
+                )}
+                <span className="row__main">
+                  <span className="row__title" style={{ display: 'block' }}>
+                    {a.name} {t('(arkib)')}
+                  </span>
+                  <span className="row__meta" style={{ display: 'block' }}>
+                    {TYPE_LABEL[a.type]}
+                  </span>
+                </span>
+                <span className={`row__right${bal(a.id) < 0 ? ' neg' : ''}`}>{money(bal(a.id))}</span>
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+      ) : null}
       {editing ? <AccountSheet account={editing === 'new' ? null : editing} onClose={() => setEditing(null)} onReconcile={(id) => { setEditing(null); setFixing(id) }} /> : null}
       {fixing ? <ReconcileSheet accountId={fixing} onClose={() => setFixing(null)} /> : null}
     </div>
