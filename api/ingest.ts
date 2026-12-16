@@ -233,6 +233,17 @@ export async function POST(request: Request): Promise<Response> {
 
     if (!parsed.amount) return await log('skipped', 'Bukan transaksi (tiada amaun RM)', { parsed })
 
+    // Same alert delivered twice (MAE and AEON often do). Checked on the log, so it also catches a repeat
+    // of an alert that was already turned into a transfer (its transaction no longer exists).
+    if (!isWallet && body) {
+      const seen = await db<{ id: string }[]>(
+        `ingest_log?user_id=eq.${USER_ID}&app=eq.${encodeURIComponent(app)}&body=eq.${encodeURIComponent(body)}` +
+          `&status=in.(saved,transfer,review)&received_at=gte.${encodeURIComponent(minutesAgo(new Date().toISOString(), DUPLICATE_WINDOW_MIN))}` +
+          `&select=id&limit=1`,
+      )
+      if (seen.length) return await log('duplicate', 'Notification sama diterima dua kali', { parsed })
+    }
+
     const account = matchAccount(app, accounts)
     const needsReview = (reason: string) =>
       notify({ title: `Needs review · ${rm(parsed.amount!)}`, body: `${app}: ${body.slice(0, 120)}`, url: '/semak', tag: `rv-${Date.now()}` })
