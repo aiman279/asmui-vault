@@ -221,8 +221,12 @@ export async function POST(request: Request): Promise<Response> {
 
     // Marketing pushes ("use code TELE8 … RM20 cashback") mention RM amounts but are not transactions.
     const PROMO_RE = /\b(use (?:the )?code|promo ?code|kod promo|voucher code|gets you rm|stand a chance|limited time|%\s*off|enjoy up to|claim (?:your|now))\b/i
-    const TX_RE = /\b(successful(?:ly)?|berjaya|received|diterima|paid|dibayar|transferred|credited|debited|deducted)\b/i
+    // A real bank alert reports something that already happened ("paid", "received", "successful", "charged").
+    // Adverts ("deposit RM200 and get 15% ROI") only invite you to do something, so they never have these words.
+    const TX_RE =
+      /\b(success(?:ful(?:ly)?)?|berjaya|received|diterima|paid|dibayar|transferred|sent|credited|dikreditkan|debited|didebitkan|deducted|charged|refunded|reloaded|completed|performed a transaction|has been)\b/i
     if (PROMO_RE.test(parsed.text) && !TX_RE.test(parsed.text)) return await log('skipped', 'Promosi, bukan transaksi', { parsed })
+    if (!isWallet && !TX_RE.test(parsed.text)) return await log('skipped', 'Bukan transaksi (iklan / tiada tanda transaksi selesai)', { parsed })
     // TNG GO+ cash-in / cash-out moves money inside TNG (eWallet <-> GO+): not spending or income.
     if (/\bcash(?:ed)?[ -]?(?:in|out)\b.{0,60}?\bgo\+|\bgo\+.{0,60}?\b(?:cash(?:ed)?[ -]?(?:in|out)|withdraw(?:n|al)?)\b/i.test(parsed.text))
       return await log('skipped', 'Pindahan dalam TNG (GO+), bukan transaksi', { parsed })
