@@ -2226,8 +2226,11 @@ a.row:active {
   position: absolute;
   inset: 0;
   transform-origin: left center;
-  transition: transform 0.75s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.6s ease;
+  /* Moved frame by frame from JS (spring), so no CSS transition. */
+  transition: none !important;
   will-change: transform;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
 }
 
 /* Accounts: cards deal out of one stack into a list (bottom card first). */

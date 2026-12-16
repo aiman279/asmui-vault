@@ -65,6 +65,7 @@ export function WalletCard({
   className = '',
   style,
   ariaHidden,
+  ref,
 }: {
   account: Pick<AccountBalance, 'id' | 'name' | 'type' | 'balance' | 'in_total' | 'logo_url'>
   hidden?: boolean
@@ -76,6 +77,7 @@ export function WalletCard({
   className?: string
   style?: CSSProperties
   ariaHidden?: boolean
+  ref?: React.Ref<HTMLDivElement>
 }) {
   const [c1, c2] = fill(b)
   const color = ink(c2)
@@ -84,6 +86,7 @@ export function WalletCard({
   const [whole, cents] = Math.abs(b.balance).toFixed(2).split('.')
   return (
     <div
+      ref={ref}
       className={`wcard${big ? ' wcard--big' : ''}${color === '#ffffff' ? ' wcard--light-ink' : ''} ${className}`}
       aria-hidden={ariaHidden}
       onClick={onClick}

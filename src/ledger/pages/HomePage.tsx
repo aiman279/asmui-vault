@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { displayName } from '../../lib/sb'
 import { useEntry } from '../EntrySheet'
@@ -85,16 +85,16 @@ function HomeInner() {
   const [index, setIndex] = useState(0)
   const [fixing, setFixing] = useState<string | null>(null)
   const ai = useAiAvailable()
-  const [drag, setDrag] = useState(0)
-  const [dragging, setDragging] = useState(false)
-  // Deck position as a float (1.4 = 40% of the way from card 1 to card 2), animated frame by frame.
-  const [pos, setPos] = useState(0)
-  const [moving, setMoving] = useState(false)
+  // Deck position as a float (1.4 = 40% of the way from card 1 to card 2). It is painted straight onto
+  // the cards' style every frame (no React render per frame), and moved by a spring so a flick carries on
+  // at the finger's speed and settles softly.
   const posRef = useRef(0)
-  const dragRef = useRef(0)
+  const velRef = useRef(0) // cards per second
   const raf = useRef(0)
+  const busy = useRef(false) // dragging or springing
+  const cardEls = useRef<(HTMLDivElement | null)[]>([])
   useEffect(() => () => cancelAnimationFrame(raf.current), [])
-  const gesture = useRef<{ x: number; y: number; t: number; axis: 'x' | 'y' | null } | null>(null)
+  const gesture = useRef<{ x: number; y: number; axis: 'x' | 'y' | null; startPos: number; samples: { x: number; t: number }[] } | null>(null)
   const deckRef = useRef<HTMLDivElement>(null)
 
   const visible = balances.filter((b) => !b.archived)
@@ -141,17 +141,81 @@ function HomeInner() {
   const last = Math.max(0, count - 1)
   const width = () => deckRef.current?.offsetWidth || 320
 
-  // Swipe: the front card follows the finger, the next card grows in behind it.
-  // No wrap-around: at the first/last card the drag resists like a rubber band.
+  /** Put every card where the deck position says, straight on the DOM. */
+  const paint = useCallback(
+    (p: number) => {
+      const w = deckRef.current?.offsetWidth || 320
+      cardEls.current.forEach((el, i) => {
+        if (!el) return
+        const rel = i - p
+        if (rel < 0) {
+          // Swiped away: slides fully off to the left, staying solid (no see-through ghosting).
+          const k = Math.max(rel, -1.2)
+          el.style.transform = `translate3d(${k * (w + 48)}px, ${-k * k * 10}px, 0) rotate(${k * 5}deg)`
+          el.style.opacity = '1'
+          el.style.zIndex = String(count + 2)
+          el.style.visibility = rel < -1.15 ? 'hidden' : 'visible'
+        } else {
+          // Waiting behind: coloured edges peek out on the left, and grow smoothly into the front.
+          const r = Math.min(rel, 3)
+          el.style.transform = `translate3d(${-r * 13}px, 0, 0) scale(${1 - r * 0.07})`
+          el.style.opacity = rel > 2.6 ? String(Math.max(0, 3.2 - rel) / 0.6) : '1'
+          el.style.zIndex = String(count - i)
+          el.style.visibility = rel > 3.2 ? 'hidden' : 'visible'
+        }
+        el.style.pointerEvents = Math.abs(rel) < 0.5 ? 'auto' : 'none'
+      })
+    },
+    [count],
+  )
+
+  // After any render (new data, index change) the cards are painted again from the live position.
+  useLayoutEffect(() => paint(posRef.current))
+
+  function finish() {
+    busy.current = false
+    deckRef.current?.classList.remove('dragging')
+  }
+
+  /** Spring the deck to a card, starting from the current speed (critically damped: no bounce). */
+  function springTo(target: number) {
+    cancelAnimationFrame(raf.current)
+    setIndex(target)
+    busy.current = true
+    deckRef.current?.classList.add('dragging')
+    const stiffness = 90 // lower = slower, calmer glide
+    const damping = 2 * Math.sqrt(stiffness) // critical damping
+    let last = performance.now()
+    const step = (now: number) => {
+      const dt = Math.min(0.032, (now - last) / 1000)
+      last = now
+      const x = posRef.current
+      const v = velRef.current + (-stiffness * (x - target) - damping * velRef.current) * dt
+      velRef.current = v
+      posRef.current = x + v * dt
+      if (Math.abs(posRef.current - target) < 0.0008 && Math.abs(v) < 0.01) {
+        posRef.current = target
+        velRef.current = 0
+        paint(target)
+        finish()
+        return
+      }
+      paint(posRef.current)
+      raf.current = requestAnimationFrame(step)
+    }
+    raf.current = requestAnimationFrame(step)
+  }
+
+  function goTo(target: number) {
+    velRef.current = 0
+    springTo(Math.max(0, Math.min(last, target)))
+  }
+
   function onPointerDown(e: React.PointerEvent) {
     if (e.pointerType === 'mouse' && e.button !== 0) return
-    gesture.current = { x: e.clientX, y: e.clientY, t: performance.now(), axis: null }
-    if (moving) {
-      // Catch the card mid-glide: it stays where it is and follows the finger from there.
-      cancelAnimationFrame(raf.current)
-      setMoving(false)
-      setIndex(Math.round(posRef.current))
-    }
+    // Catch the deck mid-glide: it stops where it is and follows the finger from there.
+    cancelAnimationFrame(raf.current)
+    gesture.current = { x: e.clientX, y: e.clientY, axis: null, startPos: posRef.current, samples: [{ x: e.clientX, t: e.timeStamp }] }
   }
   function onPointerMove(e: React.PointerEvent) {
     const g = gesture.current
@@ -162,60 +226,43 @@ function HomeInner() {
       if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return
       g.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'
       if (g.axis === 'x') {
-        setDragging(true)
+        busy.current = true
+        deckRef.current?.classList.add('dragging')
         ;(e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId)
+      } else if (busy.current) {
+        springTo(Math.round(posRef.current))
       }
     }
     if (g.axis !== 'x') return
-    const atEdge = (index === 0 && dx > 0) || (index === last && dx < 0)
-    // The card follows the finger a little slower than the finger moves, which reads calmer.
-    dragRef.current = atEdge ? dx * 0.2 : dx * 0.85
-    setDrag(dragRef.current)
+    g.samples.push({ x: e.clientX, t: e.timeStamp })
+    if (g.samples.length > 6) g.samples.shift()
+    // The card follows the finger 1:1; past the first/last card it resists like a rubber band.
+    let p = g.startPos - dx / width()
+    if (p < 0) p = p * 0.25
+    if (p > last) p = last + (p - last) * 0.25
+    posRef.current = p
+    paint(p)
   }
   function onPointerUp(e: React.PointerEvent) {
     const g = gesture.current
     gesture.current = null
-    if (!g || g.axis !== 'x') return
-    const dx = e.clientX - g.x
-    const velocity = dx / Math.max(1, performance.now() - g.t) // px per ms
-    // Deliberate swipes only: drag past ~35% of the card, or a clear flick that also travelled 60px.
-    const threshold = width() * 0.35
-    const flick = Math.abs(dx) > 60 && Math.abs(velocity) > 0.9
-    let target = index
-    if ((dx < -threshold || (flick && dx < 0)) && index < last) target = index + 1
-    else if ((dx > threshold || (flick && dx > 0)) && index > 0) target = index - 1
-    // Start the glide from exactly where the finger left the card.
-    const from = posRef.current - dragRef.current / width()
-    dragRef.current = 0
-    setDrag(0)
-    setDragging(false)
-    goTo(target, from)
-  }
-
-  /** Glide the deck to a card with a slow ease-in-out (no CSS jumps). */
-  function goTo(target: number, from = posRef.current) {
-    cancelAnimationFrame(raf.current)
-    setIndex(target)
-    const distance = Math.abs(target - from)
-    if (distance < 0.001) {
-      posRef.current = target
-      setPos(target)
+    if (!g) return
+    if (g.axis !== 'x') {
+      if (busy.current) springTo(Math.round(posRef.current))
       return
     }
-    // ~0.85s for one card, a little longer for jumps from the dots, gentler for a spring-back.
-    const duration = target === Math.round(from) && distance < 0.5 ? 520 : Math.min(1300, 850 + (distance - 1) * 200)
-    const start = performance.now()
-    const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2) // easeInOutCubic
-    setMoving(true)
-    const step = (now: number) => {
-      const t = Math.min(1, (now - start) / duration)
-      const p = from + (target - from) * ease(t)
-      posRef.current = p
-      setPos(p)
-      if (t < 1) raf.current = requestAnimationFrame(step)
-      else setMoving(false)
-    }
-    raf.current = requestAnimationFrame(step)
+    // Finger speed over the last ~100 ms, in cards per second.
+    const first = g.samples.find((s) => e.timeStamp - s.t < 100) ?? g.samples[0]
+    const ms = Math.max(1, e.timeStamp - first.t)
+    const pxPerMs = (e.clientX - first.x) / ms
+    velRef.current = (-pxPerMs * 1000) / width()
+    const p = posRef.current
+    const base = g.startPos
+    let target = Math.round(p)
+    // A clear flick moves one card even if the drag was short; never more than one card per swipe.
+    if (Math.abs(pxPerMs) > 0.35) target = pxPerMs < 0 ? Math.floor(base) + 1 : Math.ceil(base) - 1
+    target = Math.max(0, Math.min(last, Math.max(Math.round(base) - 1, Math.min(Math.round(base) + 1, target))))
+    springTo(target)
   }
 
   const fmt = (n: number) => (hidden ? 'RM ••••' : money(n))
@@ -318,48 +365,29 @@ function HomeInner() {
 
       <div
         ref={deckRef}
-        className={`deck${dragging || moving ? ' dragging' : ''}`}
+        className="deck"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
       >
         {visible.map((b, i) => {
-          // rel: 0 = front, 1/2 = stacked behind, <0 = already swiped away to the left.
-          const rel = i - pos - drag / width()
           const front = i === index
-          const w = width()
-          let layer: CSSProperties
-          if (rel < 0) {
-            layer = {
-              transform: `translateX(${rel * w * 1.08}px) rotate(${rel * 6}deg)`,
-              opacity: Math.max(0, 1 + rel * 1.2),
-              zIndex: count + 1,
-              pointerEvents: 'none',
-            }
-          } else {
-            // Cards waiting behind peek out on the left as coloured edges (wallet stack).
-            const r = Math.min(rel, 3)
-            layer = {
-              transform: `translateX(${-r * 13}px) scale(${1 - r * 0.07})`,
-              zIndex: count - i,
-              opacity: rel > 2.6 ? 0 : 1,
-              pointerEvents: front ? undefined : 'none',
-            }
-          }
           const m = perAccount.get(b.id) ?? { income: 0, spent: 0 }
           return (
             <WalletCard
               key={b.id}
+              ref={(el) => {
+                cardEls.current[i] = el
+              }}
               account={b}
               big
               hidden={hidden}
               className="acard"
               ariaHidden={!front}
-              style={layer}
-              onClick={() => !front && !dragging && !moving && goTo(i)}
+              onClick={() => !front && !busy.current && goTo(i)}
               onBalance={(e) => {
-                if (!front || dragging) return
+                if (!front || busy.current) return
                 e.stopPropagation()
                 setFixing(b.id)
               }}
