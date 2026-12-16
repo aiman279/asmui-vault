@@ -127,6 +127,24 @@ const DUPLICATE_WINDOW_MIN = 3
 // Without the owner's name we still pair two sides when they are close in time,
 // the amount matches exactly, only one candidate fits, and one side reads like a transfer.
 const QUICK_MATCH_WINDOW_MIN = 5
+// Both sides of a transfer between own banks usually arrive within seconds; an exact same amount that
+// close together is matched even when neither alert says "transfer" (AEON "performed a transaction" +
+// CIMB "You've received RM90.00").
+const TIGHT_MATCH_WINDOW_MIN = 2
+const FOREIGN_RE =
+  /\b(USD|SGD|EUR|GBP|AUD|CNY|RMB|JPY|THB|IDR|HKD|KRW|TWD|SAR|AED|INR|CHF|CAD|NZD|PHP|VND|BND)\s?(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)/i
+
+/** Today's rate for 1 unit of a currency in MYR, or null (3 s timeout). */
+async function myrRate(currency: string): Promise<number | null> {
+  try {
+    const res = await fetch(`https://open.er-api.com/v6/latest/${currency}`, { signal: AbortSignal.timeout(3000) })
+    const data = (await res.json()) as { rates?: Record<string, number> }
+    const r = data.rates?.MYR
+    return typeof r === 'number' && r > 0 ? r : null
+  } catch {
+    return null
+  }
+}
 const TRANSFER_HINT =
   /\b(duitnow|transfer(?:red)?|pindahan|ibg|ibft|fund transfer|instant transfer|received money|received a duitnow|sent money|top ?up|topped up|reload(?:ed)?|cash ?out)\b|received money|you['’]ve received money/i
 
@@ -224,12 +242,26 @@ export async function POST(request: Request): Promise<Response> {
     // A real bank alert reports something that already happened ("paid", "received", "successful", "charged").
     // Adverts ("deposit RM200 and get 15% ROI") only invite you to do something, so they never have these words.
     const TX_RE =
-      /\b(success(?:ful(?:ly)?)?|berjaya|received|diterima|paid|dibayar|transferred|sent|credited|dikreditkan|debited|didebitkan|deducted|charged|refunded|reloaded|completed|performed a transaction|has been)\b/i
+      /\b(success(?:ful(?:ly)?)?|berjaya|received|diterima|paid|dibayar|spent|transferred|sent|credited|dikreditkan|debited|didebitkan|deducted|charged|refunded|reloaded|completed|performed a transaction|has been)\b/i
     if (PROMO_RE.test(parsed.text) && !TX_RE.test(parsed.text)) return await log('skipped', 'Promosi, bukan transaksi', { parsed })
     if (!isWallet && !TX_RE.test(parsed.text)) return await log('skipped', 'Bukan transaksi (iklan / tiada tanda transaksi selesai)', { parsed })
     // TNG GO+ cash-in / cash-out moves money inside TNG (eWallet <-> GO+): not spending or income.
     if (/\bcash(?:ed)?[ -]?(?:in|out)\b.{0,60}?\bgo\+|\bgo\+.{0,60}?\b(?:cash(?:ed)?[ -]?(?:in|out)|withdraw(?:n|al)?)\b/i.test(parsed.text))
       return await log('skipped', 'Pindahan dalam TNG (GO+), bukan transaksi', { parsed })
+
+    // Card spend in another currency ("spent USD 20.00 at ANTHROPIC"): estimate the RM amount with today's
+    // rate and keep the original. The bank's real RM figure can differ a little; the push says so.
+    let foreign: { currency: string; amount: number } | null = null
+    if (!parsed.amount && !isWallet) {
+      const fx = parsed.text.match(FOREIGN_RE)
+      const currency = fx ? (fx[1].toUpperCase() === 'RMB' ? 'CNY' : fx[1].toUpperCase()) : ''
+      const amt = fx ? normalizeAmount(fx[2]) : null
+      const rate = amt ? await myrRate(currency) : null
+      if (amt && rate) {
+        foreign = { currency, amount: amt }
+        parsed.amount = Math.round(amt * rate * 100) / 100
+      }
+    }
 
     if (!parsed.amount) return await log('skipped', 'Bukan transaksi (tiada amaun RM)', { parsed })
 
@@ -289,6 +321,13 @@ export async function POST(request: Request): Promise<Response> {
         const quickFrom = new Date(minutesAgo(occurredAt, QUICK_MATCH_WINDOW_MIN)).getTime()
         const close = candidates.filter((c) => new Date(c.occurred_at).getTime() >= quickFrom)
         if (close.length === 1 && (TRANSFER_HINT.test(parsed.text) || TRANSFER_HINT.test(close[0].raw ?? ''))) other = close[0]
+      }
+      // b2) No name and no transfer words, but the exact amount came out of one own account and into
+      //     another within 2 minutes, and nothing else fits.
+      if (!other) {
+        const tightFrom = new Date(minutesAgo(occurredAt, TIGHT_MATCH_WINDOW_MIN)).getTime()
+        const tight = candidates.filter((c) => new Date(c.occurred_at).getTime() >= tightFrom)
+        if (tight.length === 1) other = tight[0]
       }
       if (other) {
         const from = parsed.direction === 'income' ? other.account_id : account.id
@@ -377,6 +416,8 @@ export async function POST(request: Request): Promise<Response> {
         occurred_at: occurredAt,
         source: 'auto',
         raw: parsed.text,
+        original_currency: foreign?.currency ?? null,
+        original_amount: foreign?.amount ?? null,
         payment_method: isWallet
           ? 'card'
           : /duitnow|transfer|ibg|instant/i.test(parsed.text)
@@ -393,7 +434,11 @@ export async function POST(request: Request): Promise<Response> {
     const [cat] = await db<{ name: string }[]>(`categories?user_id=eq.${USER_ID}&id=eq.${finalSub ?? finalCategory}&select=name`).catch(() => [])
     await notify({
       title: `${parsed.direction === 'income' ? 'Received' : 'Spent'} ${rm(parsed.amount)} · ${account.name}`,
-      body: commitment ? `${commitment.name} ✓ ${commitment.kind === 'bill' ? 'marked paid' : 'instalment paid'}` : `${cat?.name ?? finalCategory}${note ? ` · ${note}` : ''}`,
+      body: commitment
+        ? `${commitment.name} ✓ ${commitment.kind === 'bill' ? 'marked paid' : 'instalment paid'}`
+        : foreign
+          ? `${foreign.currency} ${foreign.amount.toFixed(2)} ≈ ${rm(parsed.amount)} (estimate) · ${note || cat?.name || finalCategory} · tap to fix the amount`
+          : `${cat?.name ?? finalCategory}${note ? ` · ${note}` : ''}`,
       url: '/tx',
       tag: `tx-${tx.id}`,
     })

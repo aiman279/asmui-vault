@@ -8,6 +8,7 @@ import { monthKeyNow, monthRange, shiftMonth } from '../time'
 import type { Transaction } from '../types'
 import { LedgerGate, money, Top } from '../ui'
 import { useLedger } from '../useLedger'
+import { EveryDay } from '../EveryDay'
 
 const MONTHS = 6
 const LOCALE = lang === 'en' ? 'en-MY' : 'ms-MY'
@@ -98,6 +99,8 @@ function InsightsInner() {
   return (
     <div className="stack">
       <Top title={t('Laporan')} back />
+
+      <EveryDay rows={report} firstMonth={months[0]} />
 
       <div className="card">
         <p className="muted small" style={{ fontWeight: 600 }}>
