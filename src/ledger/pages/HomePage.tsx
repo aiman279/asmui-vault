@@ -11,15 +11,15 @@ import { useLedger } from '../useLedger'
 import { lang, t } from '../i18n'
 import { ReconcileSheet } from '../Reconcile'
 import { useAiAvailable } from '../scan'
-import { billDue, loanNextDue, useGoals } from '../goals'
+import { billDue, loanNextDue, monthPlan, useGoals, type GoalsApi } from '../goals'
+import { StillYoursMini } from '../StillYours'
 import { nowParts } from '../time'
 import { cardColor, WalletCard } from '../WalletCard'
 
 const HIDE_KEY = 'sidecash-hide-balance'
 
 /** Bills and instalments due in the next 3 days (or overdue this month) and not yet paid. */
-function DueSoon() {
-  const g = useGoals()
+function DueSoon({ g }: { g: GoalsApi }) {
   const today = nowParts().date
   const until = new Date(Date.parse(`${today}T00:00:00Z`) + 3 * 864e5).toISOString().slice(0, 10)
   const month = today.slice(0, 7)
@@ -101,6 +101,11 @@ function HomeInner() {
   const total = visible.filter((b) => b.in_total !== false).reduce((s, b) => s + b.balance, 0)
   const current = visible[Math.min(index, visible.length - 1)]
   const totals = useMemo(() => monthTotals(reportTransactions), [reportTransactions])
+  const g = useGoals()
+  const plan = useMemo(
+    () => monthPlan(g, new Set(balances.filter((b) => b.in_total === false).map((b) => b.id))),
+    [g, balances],
+  )
   const name = displayName()
 
   const perAccount = useMemo(() => {
@@ -293,7 +298,7 @@ function HomeInner() {
       </div>
 
       <ErrorBanner />
-      <DueSoon />
+      <DueSoon g={g} />
 
       <div className="hero">
         <div>
@@ -321,6 +326,8 @@ function HomeInner() {
           ))}
         </Link>
       </div>
+
+      {!g.error && !g.loading ? <StillYoursMini plan={plan} hidden={hidden} /> : null}
 
       <div className="quick">
         <button type="button" onClick={() => open({ mode: 'new', kind: 'expense' })}>

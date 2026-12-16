@@ -2383,3 +2383,124 @@ a.row:active {
     animation: none;
   }
 }
+
+/* ───────── "Still yours this month" ───────── */
+.still {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.still--mini {
+  gap: 8px;
+  padding: 14px 16px;
+}
+
+.still__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.still__head strong {
+  font-size: 1.25rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.still__label {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.still__big {
+  font-size: 2.2rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.still .neg {
+  color: var(--red);
+}
+
+.still__sub {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.still__bar {
+  display: flex;
+  height: 8px;
+  border-radius: 99px;
+  overflow: hidden;
+  background: var(--card-3);
+  margin: 4px 0;
+}
+
+.still__bar span {
+  height: 100%;
+  transition: width 0.4s ease;
+}
+
+.still__rows {
+  display: flex;
+  flex-direction: column;
+  margin-top: 4px;
+}
+
+.still__rows > div,
+.still__rows > button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.still__rows span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+}
+
+.still__rows i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.still__rows b {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.still__rows .in {
+  color: var(--green);
+}
+
+.still__rows > .still__item {
+  padding: 6px 0 6px 16px;
+  border-top: 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.still__rows > .still__after {
+  margin-top: 2px;
+  padding-top: 10px;
+}
+
+.still__after span {
+  color: var(--muted);
+}
