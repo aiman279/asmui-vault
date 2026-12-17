@@ -1,7 +1,7 @@
 // Goals data: budgets, bills & subscriptions, savings goals, loans & BNPL, who owes who.
 import { useCallback, useEffect, useState } from 'react'
 import { rest } from '../lib/sb'
-import { monthKeyNow, monthRange, nowParts, shiftMonth, toIso } from './time'
+import { localParts, monthKeyNow, monthRange, nowParts, shiftMonth, toIso } from './time'
 import { useLedger } from './useLedger'
 
 export interface Budget {
@@ -85,14 +85,18 @@ export interface SavingPlan {
   id: string
   name: string
   account_id: string | null
+  /** Saves into an account kept out of the total (e.g. myASNB): transfers into it tick the month. */
+  auto: boolean
 }
 export interface SavingMonth {
   id: string
   plan_id: string
   month: string
   target: number
-  /** null = not ticked yet. */
+  /** null = not ticked yet. A tick made by hand wins over what the transfers add up to. */
   saved: number | null
+  /** `saved` comes from the transfers, not from a tick made by hand. */
+  auto: boolean
 }
 /** One line of this month's entries (income and expenses), used for budgets and the month plan. */
 export interface MonthLine {
@@ -190,6 +194,27 @@ export function billMonthly(b: Bill): number {
   return b.cycle === 'yearly' ? r2(b.amount / 12) : b.amount
 }
 
+/** Mark auto plans and fill their unticked months with the transfers that came in that month (Malaysia time). */
+function withTransfers(
+  plans: Omit<SavingPlan, 'auto'>[],
+  months: Omit<SavingMonth, 'auto'>[],
+  offTotal: Set<string>,
+  moves: { to_account_id: string; amount: number; occurred_at: string }[],
+): { savingPlans: SavingPlan[]; savingMonths: SavingMonth[] } {
+  const sums = new Map<string, number>()
+  for (const x of moves) {
+    const k = `${x.to_account_id} ${localParts(x.occurred_at).date.slice(0, 7)}`
+    sums.set(k, r2((sums.get(k) ?? 0) + x.amount))
+  }
+  const savingPlans = plans.map((p) => ({ ...p, auto: p.account_id != null && offTotal.has(p.account_id) }))
+  const savingMonths = months.map((m) => {
+    const plan = savingPlans.find((p) => p.id === m.plan_id)
+    const sum = plan?.auto ? sums.get(`${plan.account_id} ${m.month}`) : undefined
+    return m.saved == null && sum ? { ...m, saved: sum, auto: true } : { ...m, auto: false }
+  })
+  return { savingPlans, savingMonths }
+}
+
 export type SavingState = 'done' | 'partial' | 'missed' | 'now' | 'later'
 export function savingState(x: SavingMonth, month = monthKeyNow()): SavingState {
   if (x.saved != null) return x.saved >= x.target ? 'done' : 'partial'
@@ -265,7 +290,7 @@ export type MonthPlan = ReturnType<typeof monthPlan>
 // ───────────── hook ─────────────
 
 export function useGoals() {
-  const { refresh: refreshLedger, transactions } = useLedger()
+  const { refresh: refreshLedger, transactions, transfers } = useLedger()
   const [data, setData] = useState<Data>(EMPTY)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -297,9 +322,18 @@ export function useGoals() {
           `transactions?select=type,category_id,subcategory_id,amount,account_id,refund_of&exclude_from_reports=eq.false` +
             `&occurred_at=gte.${encodeURIComponent(from)}&occurred_at=lt.${encodeURIComponent(to)}`,
         ),
-        optional(rest<SavingPlan[]>('saving_plans?select=id,name,account_id&order=created_at.asc'), noSaving),
-        optional(rest<SavingMonth[]>('saving_months?select=id,plan_id,month,target,saved&order=month.asc'), noSaving),
+        optional(rest<Omit<SavingPlan, 'auto'>[]>('saving_plans?select=id,name,account_id&order=created_at.asc'), noSaving),
+        optional(rest<Omit<SavingMonth, 'auto'>[]>('saving_months?select=id,plan_id,month,target,saved&order=month.asc'), noSaving),
       ])
+      const planAccounts = savingPlans.flatMap((p) => p.account_id ?? [])
+      const offTotal = planAccounts.length
+        ? (await rest<{ id: string }[]>(`accounts?select=id&in_total=eq.false&id=in.(${planAccounts.join(',')})`)).map((a) => a.id)
+        : []
+      const moves = offTotal.length
+        ? await rest<{ to_account_id: string; amount: number; occurred_at: string }[]>(
+            `transfers?select=to_account_id,amount,occurred_at&to_account_id=in.(${offTotal.join(',')})&order=occurred_at.desc`,
+          )
+        : []
       const lines = num(monthLines, ['amount'])
       // Budgets count expenses, with refunds taking spending back off.
       const monthSpend = lines
@@ -317,8 +351,7 @@ export function useGoals() {
         ious: num(ious, ['amount', 'amount_left']),
         monthSpend,
         monthLines: lines,
-        savingPlans,
-        savingMonths: num(savingMonths, ['target', 'saved']),
+        ...withTransfers(savingPlans, num(savingMonths, ['target', 'saved']), new Set(offTotal), num(moves, ['amount'])),
         savingMissing,
       })
     } catch (e) {
@@ -332,7 +365,7 @@ export function useGoals() {
   // Reload when ledger entries change (e.g. a new expense counts toward a budget).
   useEffect(() => {
     void load()
-  }, [load, transactions])
+  }, [load, transactions, transfers])
 
   const run = useCallback(
     async (fn: () => Promise<unknown>, alsoLedger = false) => {

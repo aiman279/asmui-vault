@@ -131,6 +131,9 @@ const QUICK_MATCH_WINDOW_MIN = 5
 // close together is matched even when neither alert says "transfer" (AEON "performed a transaction" +
 // CIMB "You've received RM90.00").
 const TIGHT_MATCH_WINDOW_MIN = 2
+// A payment to ASNB as banks write it (myASNB, ASNB, Amanah Saham Nasional / Bumiputera).
+const ASNB_TEXT = /\b(?:my)?asnb\b|amanah\s+saham\s+(?:nasional|bumiputera)/i
+
 // "Top up then pay": transfer into a silent account and spend the same amount on its card.
 const FUNDING_WINDOW_MIN = 3
 
@@ -325,6 +328,28 @@ export async function POST(request: Request): Promise<Response> {
         `&occurred_at=gte.${encodeURIComponent(minutesAgo(occurredAt, DUPLICATE_WINDOW_MIN))}&select=id`,
     )
     if (dupes.length) return await log('duplicate', 'Notification sama diterima dua kali', { parsed, transaction_id: dupes[0].id })
+
+    // 1b) Money put into ASNB (ASB): ASNB has no alerts here, so the bank's own alert is the only sign of it.
+    //     Record it as a transfer into that account, which also ticks the month's saving plan.
+    if (parsed.direction === 'expense' && ASNB_TEXT.test(`${parsed.counterparty ?? ''} ${parsed.text}`)) {
+      const asnb = accounts.filter((a) => !a.archived && a.id !== account.id && /asnb|\basb\b/i.test(a.name))
+      if (asnb.length === 1) {
+        const [transfer] = await db<{ id: string }[]>('transfers', {
+          method: 'POST',
+          body: JSON.stringify({
+            user_id: USER_ID,
+            from_account_id: account.id,
+            to_account_id: asnb[0].id,
+            amount: parsed.amount,
+            occurred_at: occurredAt,
+            note: `Auto: ke ${asnb[0].name}`,
+            source: 'auto',
+          }),
+        })
+        await notify({ title: `Transfer ${rm(parsed.amount)}`, body: `${account.name} → ${asnb[0].name}`, url: '/tx', tag: `tr-${transfer.id}` })
+        return await log('transfer', `Transfer RM${parsed.amount.toFixed(2)} ke ${asnb[0].name}`, { parsed, transfer_id: transfer.id })
+      }
+    }
 
     // 2) Own-account transfer: the other side arrived recently from a different account,
     //    and one side names the owner as sender/recipient (e.g. "from MUHAMAD AIMAN").

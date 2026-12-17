@@ -568,6 +568,8 @@ const EN: Record<string, string> = {
   "Tukar untuk bulan-bulan selepas ni juga": "Change the months after it too",
   "Tukar sasaran": "Change target",
   "Buang bulan ni dari jadual": "Remove this month from the plan",
+  "Auto: {a} transfer masuk ke {acc} bulan ni.": "Auto: {a} transferred into {acc} that month.",
+  "Tick sendiri bila ada transfer masuk ke {acc}. Atau tick di sini; baki akaun tak berubah.": "Ticks itself when a transfer into {acc} comes in. Or tick it here; balances stay the same.",
 }
 
 /** English category names (DB stores BM names). */

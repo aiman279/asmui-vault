@@ -326,7 +326,7 @@ function GoalsInner() {
         <SavingPlanForm g={g} item={sheet.item} months={g.savingMonths.filter((x) => x.plan_id === sheet.item?.id)} onClose={() => setSheet(null)} />
       ) : null}
       {sheet?.kind === 'savingMonth' ? (
-        <SavingMonthSheet g={g} item={sheet.item} name={g.savingPlans.find((p) => p.id === sheet.item.plan_id)?.name ?? ''} onClose={() => setSheet(null)} />
+        <SavingMonthSheet g={g} item={sheet.item} plan={g.savingPlans.find((p) => p.id === sheet.item.plan_id)} onClose={() => setSheet(null)} />
       ) : null}
       {sheet?.kind === 'person' ? <PersonSheet g={g} person={sheet.item} onAdd={() => setSheet({ kind: 'iou', person: sheet.item })} onClose={() => setSheet(null)} /> : null}
     </div>
@@ -460,7 +460,10 @@ function SavingPlanBlock({ plan, months, onOpen, onMonth }: { plan: SavingPlan; 
   return (
     <div className="saving">
       <button type="button" className="saving__head" onClick={onOpen}>
-        <b>{plan.name}</b>
+        <b>
+          {plan.name}
+          {plan.auto ? <span className="small muted saving__auto">{t('Auto')}</span> : null}
+        </b>
         <span className="small muted">
           {money(saved)} / {money(target)}
         </span>
@@ -738,24 +741,32 @@ function SavingPlanForm({ g, item, months, onClose }: { g: GoalsApi; item: Savin
   )
 }
 
-function SavingMonthSheet({ g, item, name, onClose }: { g: GoalsApi; item: SavingMonth; name: string; onClose: () => void }) {
+function SavingMonthSheet({ g, item, plan, onClose }: { g: GoalsApi; item: SavingMonth; plan?: SavingPlan; onClose: () => void }) {
+  const { accountName } = useLedger()
+  const acc = accountName(plan?.account_id ?? null)
   const [amount, setAmount] = useState(String(item.saved ?? item.target))
   const [target, setTarget] = useState(String(item.target))
   const [following, setFollowing] = useState(false)
   const { busy, wrap } = useBusy()
   return (
-    <Sheet title={`${name} · ${monthLabel(item.month)}`} onClose={onClose}>
+    <Sheet title={`${plan?.name ?? ''} · ${monthLabel(item.month)}`} onClose={onClose}>
       <div className="stack">
         <form className="stack" onSubmit={wrap(() => g.tickSaving(item, Number(amount)), onClose)}>
           <label className="amount">
             <span>RM</span>
             <input inputMode="decimal" type="number" step="0.01" min="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} required />
           </label>
-          <p className="small faint">{t('Ini cuma tanda. Baki akaun tak berubah; duit yang pindah dikira dari rekod transfer.')}</p>
+          <p className="small faint">
+            {item.auto
+              ? t('Auto: {a} transfer masuk ke {acc} bulan ni.', { a: money(item.saved ?? 0), acc })
+              : plan?.auto && item.saved == null
+                ? t('Tick sendiri bila ada transfer masuk ke {acc}. Atau tick di sini; baki akaun tak berubah.', { acc })
+                : t('Ini cuma tanda. Baki akaun tak berubah; duit yang pindah dikira dari rekod transfer.')}
+          </p>
           <button type="submit" className="btn btn--primary btn--block" disabled={busy}>
             {item.saved != null ? t('Kemas kini') : t('Tick, dah simpan')}
           </button>
-          {item.saved != null ? (
+          {item.saved != null && !item.auto ? (
             <button type="button" className="btn btn--block" disabled={busy} onClick={wrap(() => g.tickSaving(item, null), onClose)}>
               {t('Buang tick')}
             </button>

@@ -2673,6 +2673,10 @@ a.row:active {
   font: inherit;
   text-align: left;
 }
+.saving__auto {
+  margin-left: 8px;
+  font-weight: 400;
+}
 .saving__grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(62px, 1fr));
