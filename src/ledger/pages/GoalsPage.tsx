@@ -20,7 +20,6 @@ import {
   useGoals,
   type Bill,
   type Budget,
-  type ExpectedIncome,
   type Goal,
   type GoalsApi,
   type Iou,
@@ -50,8 +49,6 @@ type SheetState =
   | { kind: 'payLoan'; item: Loan }
   | { kind: 'iou'; person?: Person }
   | { kind: 'person'; item: Person }
-  | { kind: 'expected'; item: ExpectedIncome | null }
-  | { kind: 'arrive'; item: ExpectedIncome }
   | { kind: 'savingPlan'; item: SavingPlan | null }
   | { kind: 'savingMonth'; item: SavingMonth }
   | null
@@ -104,7 +101,6 @@ function GoalsInner() {
     () => monthPlan(g, new Set(balances.filter((b) => b.in_total === false).map((b) => b.id)), month),
     [g, balances, month],
   )
-  const arrivedOf = (e: ExpectedIncome) => g.arrivals.find((a) => a.expected_id === e.id && a.month === month)
   const owedToMe = round2(people.reduce((s, x) => s + x.owesMe, 0))
   const iOweTotal = round2(people.reduce((s, x) => s + x.iOwe, 0))
   const net = round2(owedToMe - iOweTotal)
@@ -161,50 +157,6 @@ function GoalsInner() {
 
       {/* ───── Budgets ───── */}
       <div ref={refs.spend} className="goals-anchor" />
-      {/* ───── Expected income ───── */}
-      <Section
-        title={t('Pendapatan dijangka')}
-        right={g.expected.length ? t('{a}/bln', { a: money(round2(g.expected.reduce((s, e) => s + e.amount, 0))) }) : ''}
-        onAdd={() => setSheet({ kind: 'expected', item: null })}
-      >
-        {g.expectedMissing ? (
-          <Empty text={t('Jalankan supabase/migration_010_expected_income.sql dalam Supabase SQL Editor untuk guna bahagian ni.')} />
-        ) : g.expected.length ? (
-          g.expected.map((e) => {
-            const got = arrivedOf(e)
-            const due = `${month}-${String(Math.min(e.day, daysInMonth)).padStart(2, '0')}`
-            return (
-              <div key={e.id} className="row">
-                <button type="button" className="row" style={{ padding: 0, flex: 1, minWidth: 0 }} onClick={() => setSheet({ kind: 'expected', item: e })}>
-                  <Badge name={catMeta(e.category_id).icon} tone={catMeta(e.category_id).tone} />
-                  <span className="row__main">
-                    <span className="row__title" style={{ display: 'block' }}>
-                      {e.name}
-                    </span>
-                    <span className="row__meta" style={{ display: 'block' }}>
-                      {got ? t('Masuk {a}', { a: money(got.amount) }) : t('Dijangka {d}', { d: fmtDay(due) })}
-                      {e.account_id ? ` · ${accountName(e.account_id)}` : ''}
-                    </span>
-                  </span>
-                  <span className="row__right">{money(e.amount)}</span>
-                </button>
-                {got ? (
-                  <button type="button" className="paid-pill" onClick={() => setSheet({ kind: 'arrive', item: e })}>
-                    <Icon name="check" size={13} /> {t('Dah masuk')}
-                  </button>
-                ) : (
-                  <button type="button" className="pay-btn" onClick={() => setSheet({ kind: 'arrive', item: e })}>
-                    {t('Masuk')}
-                  </button>
-                )}
-              </div>
-            )
-          })
-        ) : (
-          <Empty text={t('Tambah gaji kau. Bila gaji masuk, tekan Masuk.')} />
-        )}
-      </Section>
-
       <Section title={t('Budget bulanan')} right={g.budgets.length ? t('{a} lagi', { a: money(budgetLeft) }) : ''} onAdd={() => setSheet({ kind: 'budget', item: null })}>
         {g.budgets.length ? (
           <>
@@ -370,8 +322,6 @@ function GoalsInner() {
       {sheet?.kind === 'loan' ? <LoanForm g={g} item={sheet.item} onPay={(l) => setSheet({ kind: 'payLoan', item: l })} onClose={() => setSheet(null)} /> : null}
       {sheet?.kind === 'payLoan' ? <PayLoanSheet g={g} loan={sheet.item} onClose={() => setSheet(null)} /> : null}
       {sheet?.kind === 'iou' ? <IouForm g={g} person={sheet.person} onClose={() => setSheet(null)} /> : null}
-      {sheet?.kind === 'expected' ? <ExpectedForm g={g} item={sheet.item} onClose={() => setSheet(null)} /> : null}
-      {sheet?.kind === 'arrive' ? <ArriveSheet g={g} item={sheet.item} arrived={arrivedOf(sheet.item)?.amount} onClose={() => setSheet(null)} /> : null}
       {sheet?.kind === 'savingPlan' ? (
         <SavingPlanForm g={g} item={sheet.item} months={g.savingMonths.filter((x) => x.plan_id === sheet.item?.id)} onClose={() => setSheet(null)} />
       ) : null}
@@ -725,121 +675,6 @@ function PayBillSheet({ g, bill, onClose }: { g: GoalsApi; bill: Bill; onClose: 
         </button>
         <button type="button" className="btn btn--block" disabled={busy || !amount} onClick={wrap(() => g.markBillPaid(bill, Number(amount)), onClose)}>
           {t('Dah bayar (rekod dah ada)')}
-        </button>
-      </form>
-    </Sheet>
-  )
-}
-
-function ExpectedForm({ g, item, onClose }: { g: GoalsApi; item: ExpectedIncome | null; onClose: () => void }) {
-  const { categories } = useLedger()
-  const [f, setF] = useState({
-    name: item?.name ?? t('Gaji'),
-    amount: item ? String(item.amount) : '',
-    day: String(item?.day ?? 25),
-    account_id: item?.account_id ?? '',
-    category_id: item?.category_id ?? 'salary',
-  })
-  const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((p) => ({ ...p, [k]: v }))
-  const { busy, wrap } = useBusy()
-  const save = () =>
-    g.saveExpected({
-      id: item?.id,
-      name: f.name.trim(),
-      amount: Number(f.amount),
-      day: Number(f.day),
-      account_id: f.account_id || null,
-      category_id: f.category_id,
-    })
-  return (
-    <Sheet title={item ? t('Edit') : t('Pendapatan dijangka')} onClose={onClose}>
-      <form className="stack" onSubmit={wrap(save, onClose)}>
-        <label className="field">
-          {t('Nama')}
-          <input value={f.name} onChange={(e) => set('name', e.target.value)} required />
-        </label>
-        <label className="amount">
-          <span>RM</span>
-          <input inputMode="decimal" type="number" step="0.01" min="1" placeholder="0.00" value={f.amount} onChange={(e) => set('amount', e.target.value)} required />
-        </label>
-        <div className="grid2">
-          <label className="field">
-            {t('Hari masuk')}
-            <input type="number" min="1" max="31" value={f.day} onChange={(e) => set('day', e.target.value)} />
-          </label>
-          <label className="field">
-            {t('Masuk ke akaun')}
-            <AccountSelect value={f.account_id} onChange={(v) => set('account_id', v)} allowNone />
-          </label>
-        </div>
-        <label className="field">
-          {t('Kategori')}
-          <select value={f.category_id} onChange={(e) => set('category_id', e.target.value)}>
-            {categories
-              .filter((c) => c.kind !== 'expense')
-              .map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.parent_id ? '   ↳ ' : ''}
-                  {catLabel(c.id, c.name)}
-                </option>
-              ))}
-          </select>
-        </label>
-        <p className="small faint">{t('Amaun anggaran. Bila duit masuk, kau boleh tukar amaun sebenar.')}</p>
-        <button type="submit" className="btn btn--primary btn--block" disabled={busy}>
-          {t('Simpan')}
-        </button>
-        {item ? (
-          <button type="button" className="btn btn--danger btn--block" onClick={wrap(() => g.deleteExpected(item.id), onClose)}>
-            {t('Padam')}
-          </button>
-        ) : null}
-      </form>
-    </Sheet>
-  )
-}
-
-function ArriveSheet({ g, item, arrived, onClose }: { g: GoalsApi; item: ExpectedIncome; arrived?: number; onClose: () => void }) {
-  const [amount, setAmount] = useState(String(arrived ?? item.amount))
-  const [account, setAccount] = useState(item.account_id ?? '')
-  const [date, setDate] = useState(nowParts().date)
-  const { busy, wrap } = useBusy()
-  if (arrived != null) {
-    return (
-      <Sheet title={item.name} onClose={onClose}>
-        <div className="stack">
-          <p>{t('Dah masuk bulan ni: {a}.', { a: money(arrived) })}</p>
-          <p className="small faint">{t('Buat asal hanya buang tanda "dah masuk". Rekod duit masuk (kalau ada) kekal dalam Transaksi.')}</p>
-          <button type="button" className="btn btn--block" disabled={busy} onClick={wrap(() => g.undoArrived(item), onClose)}>
-            {t('Buat asal')}
-          </button>
-        </div>
-      </Sheet>
-    )
-  }
-  return (
-    <Sheet title={t('{name} dah masuk?', { name: item.name })} onClose={onClose}>
-      <form className="stack" onSubmit={wrap(() => g.arriveIncome(item, Number(amount), account || null, date), onClose)}>
-        <label className="amount">
-          <span>RM</span>
-          <input inputMode="decimal" type="number" step="0.01" min="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} required autoFocus />
-        </label>
-        <div className="grid2">
-          <label className="field">
-            {t('Masuk ke akaun')}
-            <AccountSelect value={account} onChange={setAccount} allowNone />
-          </label>
-          <label className="field">
-            {t('Tarikh')}
-            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-          </label>
-        </div>
-        <p className="small faint">{t('Rekod duit masuk akan ditambah dan bulan ni ditanda dah masuk.')}</p>
-        <button type="submit" className="btn btn--primary btn--block" disabled={busy}>
-          {t('Rekod duit masuk')}
-        </button>
-        <button type="button" className="btn btn--block" disabled={busy || !amount} onClick={wrap(() => g.markArrived(item, Number(amount)), onClose)}>
-          {t('Dah masuk (rekod dah ada)')}
         </button>
       </form>
     </Sheet>

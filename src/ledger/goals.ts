@@ -80,21 +80,6 @@ export interface Iou {
   due_on: string | null
 }
 
-export interface ExpectedIncome {
-  id: string
-  name: string
-  amount: number
-  day: number
-  account_id: string | null
-  category_id: string
-  active: boolean
-}
-export interface IncomeArrival {
-  id: string
-  expected_id: string
-  month: string
-  amount: number
-}
 /** A monthly saving plan, e.g. "ASB"; its months hold the target and what was really put in. */
 export interface SavingPlan {
   id: string
@@ -132,10 +117,6 @@ interface Data {
   /** This month's spending lines; refunds come in with a negative amount. */
   monthSpend: { category_id: string; subcategory_id: string | null; amount: number }[]
   monthLines: MonthLine[]
-  expected: ExpectedIncome[]
-  arrivals: IncomeArrival[]
-  /** migration_010 not run yet: expected income is unavailable. */
-  expectedMissing: boolean
   savingPlans: SavingPlan[]
   savingMonths: SavingMonth[]
   /** migration_011 not run yet: saving plans are unavailable. */
@@ -154,9 +135,6 @@ const EMPTY: Data = {
   ious: [],
   monthSpend: [],
   monthLines: [],
-  expected: [],
-  arrivals: [],
-  expectedMissing: false,
   savingPlans: [],
   savingMonths: [],
   savingMissing: false,
@@ -236,7 +214,7 @@ export interface PlanItem {
  * instalments still to pay this month. Accounts kept out of the total (KWSP, ASNB) are left out.
  */
 export function monthPlan(
-  d: Pick<Data, 'bills' | 'billPayments' | 'loans' | 'loanPayments' | 'monthLines' | 'expected' | 'arrivals'>,
+  d: Pick<Data, 'bills' | 'billPayments' | 'loans' | 'loanPayments' | 'monthLines'>,
   offTotal: Set<string>,
   month = monthKeyNow(),
 ) {
@@ -270,8 +248,6 @@ export function monthPlan(
   }
   items.sort((a, b) => a.due.localeCompare(b.due))
   const planned = r2(items.reduce((s, x) => s + x.amount, 0))
-  const pending = d.expected.filter((e) => e.active && !d.arrivals.some((a) => a.expected_id === e.id && a.month === month))
-  const expected = r2(pending.reduce((s, e) => s + e.amount, 0))
   const still = r2(received - spent - planned)
   return {
     received: r2(received),
@@ -279,10 +255,7 @@ export function monthPlan(
     planned,
     items,
     variable,
-    pending,
-    expected,
     still,
-    afterExpected: r2(still + expected),
     /** Share of the money in that is already spent or set aside (0–100+). */
     usedPct: received > 0 ? Math.round(((spent + planned) / received) * 100) : null,
   }
@@ -302,7 +275,6 @@ export function useGoals() {
     setError(null)
     try {
       const { from, to } = monthRange(month)
-      let expectedMissing = false
       let savingMissing = false
       const optional = <T,>(p: Promise<T[]>, onMissing: () => void) =>
         p.catch((e) => {
@@ -310,9 +282,8 @@ export function useGoals() {
           onMissing()
           return [] as T[]
         })
-      const noExpected = () => void (expectedMissing = true)
       const noSaving = () => void (savingMissing = true)
-      const [budgets, goals, goalEntries, loans, loanPayments, bills, billPayments, people, ious, monthLines, expected, arrivals, savingPlans, savingMonths] = await Promise.all([
+      const [budgets, goals, goalEntries, loans, loanPayments, bills, billPayments, people, ious, monthLines, savingPlans, savingMonths] = await Promise.all([
         rest<Budget[]>('budgets?select=*&order=created_at.asc'),
         rest<Goal[]>('goals?select=*&closed=eq.false&order=created_at.asc'),
         rest<GoalEntry[]>('goal_entries?select=*&order=occurred_at.desc'),
@@ -326,8 +297,6 @@ export function useGoals() {
           `transactions?select=type,category_id,subcategory_id,amount,account_id,refund_of&exclude_from_reports=eq.false` +
             `&occurred_at=gte.${encodeURIComponent(from)}&occurred_at=lt.${encodeURIComponent(to)}`,
         ),
-        optional(rest<ExpectedIncome[]>('expected_incomes?select=*&active=eq.true&order=day.asc'), noExpected),
-        optional(rest<IncomeArrival[]>(`expected_income_arrivals?select=id,expected_id,month,amount&month=eq.${month}`), noExpected),
         optional(rest<SavingPlan[]>('saving_plans?select=id,name,account_id&order=created_at.asc'), noSaving),
         optional(rest<SavingMonth[]>('saving_months?select=id,plan_id,month,target,saved&order=month.asc'), noSaving),
       ])
@@ -348,9 +317,6 @@ export function useGoals() {
         ious: num(ious, ['amount', 'amount_left']),
         monthSpend,
         monthLines: lines,
-        expected: num(expected, ['amount']),
-        arrivals: num(arrivals, ['amount']),
-        expectedMissing,
         savingPlans,
         savingMonths: num(savingMonths, ['target', 'saved']),
         savingMissing,
@@ -447,21 +413,6 @@ export function useGoals() {
     /** Mark a bill as paid this month without recording a new entry (already in the ledger). */
     markBillPaid: (b: Bill, amount: number) =>
       run(() => rest('bill_payments', { method: 'POST', body: body({ bill_id: b.id, month, amount: r2(amount) }) })),
-    saveExpected: (e: Partial<ExpectedIncome> & { id?: string }) => run(() => save('expected_incomes', e)),
-    deleteExpected: (id: string) => run(() => remove('expected_incomes', id)),
-    /** The money arrived: record the income entry and mark this month done. */
-    arriveIncome: (e: ExpectedIncome, amount: number, accountId: string | null, date?: string) =>
-      run(async () => {
-        const txId = await expense(amount, accountId, e.category_id, e.name, date, false, 'income')
-        await rest('expected_income_arrivals', {
-          method: 'POST',
-          body: body({ expected_id: e.id, month: (date ?? nowParts().date).slice(0, 7), amount: r2(amount), transaction_id: txId }),
-        })
-      }, true),
-    /** Mark this month done without a new entry (it was already logged, e.g. from a bank alert). */
-    markArrived: (e: ExpectedIncome, amount: number) =>
-      run(() => rest('expected_income_arrivals', { method: 'POST', body: body({ expected_id: e.id, month, amount: r2(amount) }) })),
-    undoArrived: (e: ExpectedIncome) => run(() => rest(`expected_income_arrivals?expected_id=eq.${e.id}&month=eq.${month}`, { method: 'DELETE' })),
     /** Create or rename a saving plan, and add months to it (months it already has are left alone). */
     saveSavingPlan: (p: { id?: string; name: string; account_id: string | null }, months: string[], target: number) =>
       run(async () => {

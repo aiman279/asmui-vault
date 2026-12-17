@@ -2496,15 +2496,6 @@ a.row:active {
   color: var(--muted);
 }
 
-.still__rows > .still__after {
-  margin-top: 2px;
-  padding-top: 10px;
-}
-
-.still__after span {
-  color: var(--muted);
-}
-
 /* ───────── Reports: every day ───────── */
 .everyday {
   display: flex;

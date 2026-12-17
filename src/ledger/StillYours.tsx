@@ -38,7 +38,6 @@ export function StillYoursMini({ plan, hidden }: { plan: MonthPlan; hidden?: boo
       <PlanBar plan={plan} />
       <span className="still__sub">
         {plan.planned > 0 ? t('{a} komitmen belum bayar', { a: hidden ? 'RM ••••' : money(plan.planned) }) : t('Semua komitmen bulan ni dah bayar')}
-        {plan.expected > 0 ? ` · ${t('+{a} dijangka masuk', { a: hidden ? 'RM ••••' : money(plan.expected) })}` : ''}
       </span>
     </Link>
   )
@@ -89,12 +88,6 @@ export function StillYoursCard({ plan }: { plan: MonthPlan }) {
             ))
           : null}
         {plan.variable ? <p className="small faint">{t('{n} bil amaun berubah tak dikira (tiada amaun tetap).', { n: plan.variable })}</p> : null}
-        {plan.expected > 0 ? (
-          <div className="still__after">
-            <span>{t('Lepas {list} masuk', { list: plan.pending.map((e) => e.name).join(', ') })}</span>
-            <b>{plan.afterExpected < 0 ? `−${money(-plan.afterExpected)}` : money(plan.afterExpected)}</b>
-          </div>
-        ) : null}
       </div>
     </div>
   )
