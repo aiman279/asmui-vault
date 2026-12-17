@@ -1,7 +1,7 @@
 // Goals data: budgets, bills & subscriptions, savings goals, loans & BNPL, who owes who.
 import { useCallback, useEffect, useState } from 'react'
 import { rest } from '../lib/sb'
-import { monthKeyNow, monthRange, nowParts, toIso } from './time'
+import { monthKeyNow, monthRange, nowParts, shiftMonth, toIso } from './time'
 import { useLedger } from './useLedger'
 
 export interface Budget {
@@ -95,6 +95,20 @@ export interface IncomeArrival {
   month: string
   amount: number
 }
+/** A monthly saving plan, e.g. "ASB"; its months hold the target and what was really put in. */
+export interface SavingPlan {
+  id: string
+  name: string
+  account_id: string | null
+}
+export interface SavingMonth {
+  id: string
+  plan_id: string
+  month: string
+  target: number
+  /** null = not ticked yet. */
+  saved: number | null
+}
 /** One line of this month's entries (income and expenses), used for budgets and the month plan. */
 export interface MonthLine {
   type: 'income' | 'expense'
@@ -122,6 +136,10 @@ interface Data {
   arrivals: IncomeArrival[]
   /** migration_010 not run yet: expected income is unavailable. */
   expectedMissing: boolean
+  savingPlans: SavingPlan[]
+  savingMonths: SavingMonth[]
+  /** migration_011 not run yet: saving plans are unavailable. */
+  savingMissing: boolean
 }
 
 const EMPTY: Data = {
@@ -139,6 +157,9 @@ const EMPTY: Data = {
   expected: [],
   arrivals: [],
   expectedMissing: false,
+  savingPlans: [],
+  savingMonths: [],
+  savingMissing: false,
 }
 const missingTable = (e: unknown) => /relation|does not exist|schema cache|Could not find the table/i.test(e instanceof Error ? e.message : String(e))
 const num = <T extends object>(rows: T[], keys: (keyof T)[]): T[] =>
@@ -189,6 +210,18 @@ export function billDue(b: Bill): string {
 export function billMonthly(b: Bill): number {
   if (b.amount == null) return 0
   return b.cycle === 'yearly' ? r2(b.amount / 12) : b.amount
+}
+
+export type SavingState = 'done' | 'partial' | 'missed' | 'now' | 'later'
+export function savingState(x: SavingMonth, month = monthKeyNow()): SavingState {
+  if (x.saved != null) return x.saved >= x.target ? 'done' : 'partial'
+  return x.month < month ? 'missed' : x.month === month ? 'now' : 'later'
+}
+/** Every month from `from` to `to`, both included (at most 10 years). */
+export function monthsBetween(from: string, to: string): string[] {
+  const out: string[] = []
+  for (let m = from; m <= to && out.length < 120; m = shiftMonth(m, 1)) out.push(m)
+  return out
 }
 
 export interface PlanItem {
@@ -270,13 +303,16 @@ export function useGoals() {
     try {
       const { from, to } = monthRange(month)
       let expectedMissing = false
-      const optional = <T,>(p: Promise<T[]>) =>
+      let savingMissing = false
+      const optional = <T,>(p: Promise<T[]>, onMissing: () => void) =>
         p.catch((e) => {
           if (!missingTable(e)) throw e
-          expectedMissing = true
+          onMissing()
           return [] as T[]
         })
-      const [budgets, goals, goalEntries, loans, loanPayments, bills, billPayments, people, ious, monthLines, expected, arrivals] = await Promise.all([
+      const noExpected = () => void (expectedMissing = true)
+      const noSaving = () => void (savingMissing = true)
+      const [budgets, goals, goalEntries, loans, loanPayments, bills, billPayments, people, ious, monthLines, expected, arrivals, savingPlans, savingMonths] = await Promise.all([
         rest<Budget[]>('budgets?select=*&order=created_at.asc'),
         rest<Goal[]>('goals?select=*&closed=eq.false&order=created_at.asc'),
         rest<GoalEntry[]>('goal_entries?select=*&order=occurred_at.desc'),
@@ -290,8 +326,10 @@ export function useGoals() {
           `transactions?select=type,category_id,subcategory_id,amount,account_id,refund_of&exclude_from_reports=eq.false` +
             `&occurred_at=gte.${encodeURIComponent(from)}&occurred_at=lt.${encodeURIComponent(to)}`,
         ),
-        optional(rest<ExpectedIncome[]>('expected_incomes?select=*&active=eq.true&order=day.asc')),
-        optional(rest<IncomeArrival[]>(`expected_income_arrivals?select=id,expected_id,month,amount&month=eq.${month}`)),
+        optional(rest<ExpectedIncome[]>('expected_incomes?select=*&active=eq.true&order=day.asc'), noExpected),
+        optional(rest<IncomeArrival[]>(`expected_income_arrivals?select=id,expected_id,month,amount&month=eq.${month}`), noExpected),
+        optional(rest<SavingPlan[]>('saving_plans?select=id,name,account_id&order=created_at.asc'), noSaving),
+        optional(rest<SavingMonth[]>('saving_months?select=id,plan_id,month,target,saved&order=month.asc'), noSaving),
       ])
       const lines = num(monthLines, ['amount'])
       // Budgets count expenses, with refunds taking spending back off.
@@ -313,6 +351,9 @@ export function useGoals() {
         expected: num(expected, ['amount']),
         arrivals: num(arrivals, ['amount']),
         expectedMissing,
+        savingPlans,
+        savingMonths: num(savingMonths, ['target', 'saved']),
+        savingMissing,
       })
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
@@ -421,6 +462,34 @@ export function useGoals() {
     markArrived: (e: ExpectedIncome, amount: number) =>
       run(() => rest('expected_income_arrivals', { method: 'POST', body: body({ expected_id: e.id, month, amount: r2(amount) }) })),
     undoArrived: (e: ExpectedIncome) => run(() => rest(`expected_income_arrivals?expected_id=eq.${e.id}&month=eq.${month}`, { method: 'DELETE' })),
+    /** Create or rename a saving plan, and add months to it (months it already has are left alone). */
+    saveSavingPlan: (p: { id?: string; name: string; account_id: string | null }, months: string[], target: number) =>
+      run(async () => {
+        const row = { name: p.name, account_id: p.account_id }
+        let id = p.id
+        if (id) await rest(`saving_plans?id=eq.${id}`, { method: 'PATCH', body: body(row) })
+        else id = (await rest<SavingPlan[]>('saving_plans', { method: 'POST', body: body(row) }))[0].id
+        const have = new Set(data.savingMonths.filter((x) => x.plan_id === id).map((x) => x.month))
+        const add = months.filter((m) => !have.has(m)).map((m) => ({ plan_id: id, month: m, target: r2(target) }))
+        if (add.length) await rest('saving_months', { method: 'POST', body: body(add) })
+      }),
+    deleteSavingPlan: (id: string) => run(() => remove('saving_plans', id)),
+    /** Tick a month with the amount put in; null takes the tick off. */
+    tickSaving: (x: SavingMonth, saved: number | null) =>
+      run(() =>
+        rest(`saving_months?id=eq.${x.id}`, {
+          method: 'PATCH',
+          body: body({ saved: saved == null ? null : r2(saved), saved_at: saved == null ? null : new Date().toISOString() }),
+        }),
+      ),
+    /** Change a month's target, and optionally that of every unticked month after it. */
+    setSavingTarget: (x: SavingMonth, target: number, following: boolean) =>
+      run(async () => {
+        await rest(`saving_months?id=eq.${x.id}`, { method: 'PATCH', body: body({ target: r2(target) }) })
+        if (following)
+          await rest(`saving_months?plan_id=eq.${x.plan_id}&month=gt.${x.month}&saved=is.null`, { method: 'PATCH', body: body({ target: r2(target) }) })
+      }),
+    deleteSavingMonth: (id: string) => run(() => remove('saving_months', id)),
     addIou: (personName: string, direction: Iou['direction'], amount: number, description: string, accountId: string | null) =>
       run(async () => {
         const name = personName.trim()

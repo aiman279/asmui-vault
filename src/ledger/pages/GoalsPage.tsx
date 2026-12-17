@@ -4,7 +4,7 @@ import { Badge, Icon } from '../icons'
 import { catMeta } from '../meta'
 import { shrink } from '../scan'
 import { round2 } from '../stats'
-import { monthKeyNow, nowParts } from '../time'
+import { monthKeyNow, monthLabel, nowParts, shiftMonth } from '../time'
 import { LedgerGate, money, Sheet } from '../ui'
 import { useLedger } from '../useLedger'
 import { StillYoursCard } from '../StillYours'
@@ -15,6 +15,8 @@ import {
   loanLeft,
   loanNextDue,
   loanOwed,
+  monthsBetween,
+  savingState,
   useGoals,
   type Bill,
   type Budget,
@@ -24,6 +26,8 @@ import {
   type Iou,
   type Loan,
   type Person,
+  type SavingMonth,
+  type SavingPlan,
 } from '../goals'
 
 const LOCALE = lang === 'en' ? 'en-MY' : 'ms-MY'
@@ -48,6 +52,8 @@ type SheetState =
   | { kind: 'person'; item: Person }
   | { kind: 'expected'; item: ExpectedIncome | null }
   | { kind: 'arrive'; item: ExpectedIncome }
+  | { kind: 'savingPlan'; item: SavingPlan | null }
+  | { kind: 'savingMonth'; item: SavingMonth }
   | null
 
 function GoalsInner() {
@@ -81,6 +87,8 @@ function GoalsInner() {
   const savedThisMonth = (goal: Goal) =>
     round2(g.goalEntries.filter((e) => e.goal_id === goal.id && e.occurred_at.slice(0, 7) === month).reduce((s, e) => s + e.amount, 0))
   const savedTotal = round2(g.goals.reduce((s, x) => s + savedOf(x), 0))
+
+  const savingMissed = g.savingMonths.filter((x) => savingState(x, month) === 'missed').length
 
   const people = useMemo(() => {
     return g.people
@@ -270,6 +278,29 @@ function GoalsInner() {
         )}
       </Section>
 
+      {/* ───── Monthly saving plans ───── */}
+      <Section
+        title={t('Jadual simpanan')}
+        right={savingMissed ? <span style={{ color: 'var(--red)' }}>{t('{n} terlepas', { n: savingMissed })}</span> : ''}
+        onAdd={() => setSheet({ kind: 'savingPlan', item: null })}
+      >
+        {g.savingMissing ? (
+          <Empty text={t('Jalankan supabase/migration_011_saving_plans.sql dalam Supabase SQL Editor untuk guna bahagian ni.')} />
+        ) : g.savingPlans.length ? (
+          g.savingPlans.map((p) => (
+            <SavingPlanBlock
+              key={p.id}
+              plan={p}
+              months={g.savingMonths.filter((x) => x.plan_id === p.id)}
+              onOpen={() => setSheet({ kind: 'savingPlan', item: p })}
+              onMonth={(x) => setSheet({ kind: 'savingMonth', item: x })}
+            />
+          ))
+        ) : (
+          <Empty text={t('Tetapkan berapa nak simpan setiap bulan, dan tick bila dah simpan. Bulan yang terlepas jadi merah.')} />
+        )}
+      </Section>
+
       {/* ───── Loans & BNPL ───── */}
       <div ref={refs.owe} className="goals-anchor" />
       <Section title={t('Pinjaman & BNPL')} right={g.loans.length ? t('{a} baki', { a: money(owedTotal) }) : ''} onAdd={() => setSheet({ kind: 'loan', item: null })}>
@@ -341,6 +372,12 @@ function GoalsInner() {
       {sheet?.kind === 'iou' ? <IouForm g={g} person={sheet.person} onClose={() => setSheet(null)} /> : null}
       {sheet?.kind === 'expected' ? <ExpectedForm g={g} item={sheet.item} onClose={() => setSheet(null)} /> : null}
       {sheet?.kind === 'arrive' ? <ArriveSheet g={g} item={sheet.item} arrived={arrivedOf(sheet.item)?.amount} onClose={() => setSheet(null)} /> : null}
+      {sheet?.kind === 'savingPlan' ? (
+        <SavingPlanForm g={g} item={sheet.item} months={g.savingMonths.filter((x) => x.plan_id === sheet.item?.id)} onClose={() => setSheet(null)} />
+      ) : null}
+      {sheet?.kind === 'savingMonth' ? (
+        <SavingMonthSheet g={g} item={sheet.item} name={g.savingPlans.find((p) => p.id === sheet.item.plan_id)?.name ?? ''} onClose={() => setSheet(null)} />
+      ) : null}
       {sheet?.kind === 'person' ? <PersonSheet g={g} person={sheet.item} onAdd={() => setSheet({ kind: 'iou', person: sheet.item })} onClose={() => setSheet(null)} /> : null}
     </div>
   )
@@ -348,7 +385,7 @@ function GoalsInner() {
 
 // ───────────────────────── small pieces ─────────────────────────
 
-function Section({ title, right, onAdd, children }: { title: string; right?: string; onAdd: () => void; children: ReactNode }) {
+function Section({ title, right, onAdd, children }: { title: string; right?: ReactNode; onAdd: () => void; children: ReactNode }) {
   return (
     <div className="card goals-card">
       <div className="goals-card__head">
@@ -461,6 +498,35 @@ function BillRow({ b, paid, accountName, onOpen, onPay }: { b: Bill; paid?: numb
           {t('Bayar')}
         </button>
       )}
+    </div>
+  )
+}
+
+/** One plan: its name and total, then a cell per month (green done, amber part, red missed). */
+function SavingPlanBlock({ plan, months, onOpen, onMonth }: { plan: SavingPlan; months: SavingMonth[]; onOpen: () => void; onMonth: (x: SavingMonth) => void }) {
+  const saved = round2(months.reduce((s, x) => s + (x.saved ?? 0), 0))
+  const target = round2(months.reduce((s, x) => s + x.target, 0))
+  const word = { done: t('dah simpan'), partial: t('separuh'), missed: t('terlepas'), now: t('bulan ni'), later: t('akan datang') }
+  return (
+    <div className="saving">
+      <button type="button" className="saving__head" onClick={onOpen}>
+        <b>{plan.name}</b>
+        <span className="small muted">
+          {money(saved)} / {money(target)}
+        </span>
+      </button>
+      <div className="saving__grid">
+        {months.map((x) => {
+          const st = savingState(x)
+          return (
+            <button key={x.id} type="button" className={`saving__cell saving__cell--${st}`} aria-label={`${plan.name}, ${monthLabel(x.month)}, ${word[st]}`} onClick={() => onMonth(x)}>
+              <span className="saving__month">{monthLabel(x.month).replace(/ 20(\d\d)$/, " '$1")}</span>
+              <span className="saving__mark">{st === 'done' || st === 'partial' ? <Icon name="check" size={15} /> : st === 'missed' ? '✕' : st === 'now' ? 'Tick' : '–'}</span>
+              <span className="saving__amt">{(x.saved ?? x.target).toLocaleString('en-MY')}</span>
+            </button>
+          )
+        })}
+      </div>
     </div>
   )
 }
@@ -776,6 +842,107 @@ function ArriveSheet({ g, item, arrived, onClose }: { g: GoalsApi; item: Expecte
           {t('Dah masuk (rekod dah ada)')}
         </button>
       </form>
+    </Sheet>
+  )
+}
+
+function SavingPlanForm({ g, item, months, onClose }: { g: GoalsApi; item: SavingPlan | null; months: SavingMonth[]; onClose: () => void }) {
+  const last = months.at(-1)
+  const start = last ? shiftMonth(last.month, 1) : monthKeyNow()
+  const [name, setName] = useState(item?.name ?? '')
+  const [account, setAccount] = useState(item?.account_id ?? '')
+  const [amount, setAmount] = useState('')
+  const [from, setFrom] = useState(start)
+  const [to, setTo] = useState(shiftMonth(start, item ? 0 : 11))
+  const { busy, wrap } = useBusy()
+  // Editing: months are only added when an amount is filled in.
+  const add = amount ? monthsBetween(from, to) : []
+  return (
+    <Sheet title={item ? item.name : t('Jadual simpanan baru')} onClose={onClose}>
+      <form className="stack" onSubmit={wrap(() => g.saveSavingPlan({ id: item?.id, name: name.trim(), account_id: account || null }, add, Number(amount)), onClose)}>
+        <label className="field">
+          {t('Nama')}
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="ASB" required />
+        </label>
+        <label className="field">
+          {t('Simpan ke akaun (pilihan)')}
+          <AccountSelect value={account} onChange={setAccount} allowNone />
+        </label>
+        {item ? <span className="muted small">{t('Tambah bulan (pilihan)')}</span> : null}
+        <label className="field">
+          {t('Amaun sebulan (RM)')}
+          <input inputMode="decimal" type="number" step="0.01" min="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} required={!item} />
+        </label>
+        <div className="grid2">
+          <label className="field">
+            {t('Dari bulan')}
+            <input type="month" value={from} onChange={(e) => setFrom(e.target.value)} required />
+          </label>
+          <label className="field">
+            {t('Sampai bulan')}
+            <input type="month" value={to} min={from} onChange={(e) => setTo(e.target.value)} required />
+          </label>
+        </div>
+        <button type="submit" className="btn btn--primary btn--block" disabled={busy || (Boolean(amount) && !add.length)}>
+          {t('Simpan')}
+        </button>
+        {item ? (
+          <button
+            type="button"
+            className="btn btn--danger btn--block"
+            disabled={busy}
+            onClick={() => {
+              if (window.confirm(t('Padam jadual {name} dan semua tick dia?', { name: item.name }))) void wrap(() => g.deleteSavingPlan(item.id), onClose)()
+            }}
+          >
+            {t('Padam jadual')}
+          </button>
+        ) : null}
+      </form>
+    </Sheet>
+  )
+}
+
+function SavingMonthSheet({ g, item, name, onClose }: { g: GoalsApi; item: SavingMonth; name: string; onClose: () => void }) {
+  const [amount, setAmount] = useState(String(item.saved ?? item.target))
+  const [target, setTarget] = useState(String(item.target))
+  const [following, setFollowing] = useState(false)
+  const { busy, wrap } = useBusy()
+  return (
+    <Sheet title={`${name} · ${monthLabel(item.month)}`} onClose={onClose}>
+      <div className="stack">
+        <form className="stack" onSubmit={wrap(() => g.tickSaving(item, Number(amount)), onClose)}>
+          <label className="amount">
+            <span>RM</span>
+            <input inputMode="decimal" type="number" step="0.01" min="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} required />
+          </label>
+          <p className="small faint">{t('Ini cuma tanda. Baki akaun tak berubah; duit yang pindah dikira dari rekod transfer.')}</p>
+          <button type="submit" className="btn btn--primary btn--block" disabled={busy}>
+            {item.saved != null ? t('Kemas kini') : t('Tick, dah simpan')}
+          </button>
+          {item.saved != null ? (
+            <button type="button" className="btn btn--block" disabled={busy} onClick={wrap(() => g.tickSaving(item, null), onClose)}>
+              {t('Buang tick')}
+            </button>
+          ) : null}
+        </form>
+        <form className="card stack" onSubmit={wrap(() => g.setSavingTarget(item, Number(target), following), onClose)}>
+          <label className="field">
+            {t('Sasaran bulan ni (RM)')}
+            <input inputMode="decimal" type="number" step="0.01" min="0.01" value={target} onChange={(e) => setTarget(e.target.value)} required />
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={following} onChange={(e) => setFollowing(e.target.checked)} />
+            {t('Tukar untuk bulan-bulan selepas ni juga')}
+          </label>
+          <button type="submit" className="btn btn--block" disabled={busy}>
+            {t('Tukar sasaran')}
+          </button>
+          <button type="button" className="btn btn--danger btn--block" disabled={busy} onClick={wrap(() => g.deleteSavingMonth(item.id), onClose)}>
+            {t('Buang bulan ni dari jadual')}
+          </button>
+        </form>
+      </div>
     </Sheet>
   )
 }
