@@ -131,6 +131,32 @@ const QUICK_MATCH_WINDOW_MIN = 5
 // close together is matched even when neither alert says "transfer" (AEON "performed a transaction" +
 // CIMB "You've received RM90.00").
 const TIGHT_MATCH_WINDOW_MIN = 2
+// "Top up then pay": transfer into a silent account and spend the same amount on its card.
+const FUNDING_WINDOW_MIN = 3
+
+/** Turn an unnamed expense into a transfer into the silent account it funded. */
+async function fundingTransfer(txId: string, fromAccount: string, toAccount: string) {
+  const [old] = await db<{ amount: number; occurred_at: string }[]>(`transactions?id=eq.${txId}&select=amount,occurred_at`)
+  if (!old) return
+  const [transfer] = await db<{ id: string }[]>('transfers', {
+    method: 'POST',
+    body: JSON.stringify({
+      user_id: USER_ID,
+      from_account_id: fromAccount,
+      to_account_id: toAccount,
+      amount: old.amount,
+      occurred_at: old.occurred_at,
+      note: 'Auto: tambah duit sebelum bayar',
+      source: 'auto',
+    }),
+  })
+  await db(`ingest_log?transaction_id=eq.${txId}`, {
+    method: 'PATCH',
+    headers: { Prefer: 'return=minimal' },
+    body: JSON.stringify({ status: 'transfer', transfer_id: transfer.id, reason: 'Tambah duit sebelum bayar' }),
+  })
+  await db(`transactions?id=eq.${txId}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } })
+}
 const FOREIGN_RE =
   /\b(USD|SGD|EUR|GBP|AUD|CNY|RMB|JPY|THB|IDR|HKD|KRW|TWD|SAR|AED|INR|CHF|CAD|NZD|PHP|VND|BND)\s?(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)/i
 
@@ -393,6 +419,45 @@ export async function POST(request: Request): Promise<Response> {
         })
         await notify({ title: `Transfer ${rm(parsed.amount)}`, body: `${account.name} → ${to.name}`, url: '/tx', tag: `tr-${transfer.id}` })
         return await log('transfer', `Transfer RM${parsed.amount.toFixed(2)} ke ${to.name} (diandaikan)`, { parsed, transfer_id: transfer.id })
+      }
+    }
+
+    // e) Top up, then pay: money goes from one own account (alert names no one, e.g. AEON "performed a
+    //    transaction") into an account that never notifies money in (MAE), and the same amount is spent on
+    //    that account's card within a few minutes. The first one is a transfer, not spending.
+    if (parsed.direction === 'expense') {
+      const silentIds = accounts.filter((a) => a.no_incoming_alerts && !a.archived).map((a) => a.id)
+      const since = encodeURIComponent(minutesAgo(occurredAt, FUNDING_WINDOW_MIN))
+      const here = accounts.find((a) => a.id === account.id)
+      if (here?.no_incoming_alerts) {
+        // Spending on the silent account: was it just topped up by an unnamed payment elsewhere?
+        const [fund] = await db<{ id: string; account_id: string }[]>(
+          `transactions?user_id=eq.${USER_ID}&type=eq.expense&amount=eq.${parsed.amount}&source=eq.auto&counterparty=is.null` +
+            `&account_id=not.in.(${silentIds.join(',')})&occurred_at=gte.${since}&order=occurred_at.desc&limit=1&select=id,account_id`,
+        )
+        if (fund) await fundingTransfer(fund.id, fund.account_id, account.id)
+      } else if (!parsed.counterparty && silentIds.length) {
+        // Unnamed payment here, and the same amount was just spent on the silent account's card.
+        const [spend] = await db<{ id: string; account_id: string }[]>(
+          `transactions?user_id=eq.${USER_ID}&type=eq.expense&amount=eq.${parsed.amount}&source=eq.auto` +
+            `&account_id=in.(${silentIds.join(',')})&occurred_at=gte.${since}&order=occurred_at.desc&limit=1&select=id,account_id`,
+        )
+        if (spend) {
+          const to = accounts.find((a) => a.id === spend.account_id)
+          const [transfer] = await db<{ id: string }[]>('transfers', {
+            method: 'POST',
+            body: JSON.stringify({
+              user_id: USER_ID,
+              from_account_id: account.id,
+              to_account_id: spend.account_id,
+              amount: parsed.amount,
+              occurred_at: occurredAt,
+              note: `Auto: tambah duit ke ${to?.name ?? 'akaun'} sebelum bayar`,
+              source: 'auto',
+            }),
+          })
+          return await log('transfer', `Transfer RM${parsed.amount.toFixed(2)} ke ${to?.name ?? '?'} (tambah duit sebelum bayar)`, { parsed, transfer_id: transfer.id })
+        }
       }
     }
 
