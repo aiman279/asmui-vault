@@ -13,6 +13,7 @@ import {
   getSession,
   isNetworkError,
   onNetChange,
+  peek,
   onSessionChange,
   rest,
   sbConfigured,
@@ -199,25 +200,34 @@ export function LedgerProvider({ children }: { children: ReactNode }) {
     [setOutbox],
   )
 
+  const shown = useRef(new Set<string>()) // months already on screen (from the saved copy or the network)
+
   const refresh = useCallback(async () => {
     if (!sbConfigured || !getSession()) return
     setLoading(true)
     setError(null)
-    try {
-      await flush()
-      const { from, to } = monthRange(month)
-      const range = `occurred_at=gte.${encodeURIComponent(from)}&occurred_at=lt.${encodeURIComponent(to)}`
-      const [acc, bal, cat, rul, tx, tr, rev, trp] = await Promise.all([
-        rest<Account[]>('accounts?select=*&order=sort.asc,name.asc'),
-        rest<AccountBalance[]>('account_balances?select=*&order=sort.asc'),
-        rest<Category[]>('categories?select=id,name,kind,parent_id,sort&order=sort.asc'),
-        rest<Rule[]>('rules?select=*&order=priority.asc'),
-        rest<Transaction[]>(`transactions?select=*&${range}&order=occurred_at.desc`).catch(orEmpty<Transaction>),
-        rest<Transfer[]>(`transfers?select=*&${range}&order=occurred_at.desc`).catch(orEmpty<Transfer>),
-        rest<{ id: string }[]>('ingest_log?select=id&status=eq.review&resolved=eq.false'),
-        // trips table comes with migration 004; before that, just show no trips.
-        rest<Trip[]>('trips?select=*&order=start_date.desc').catch(() => [] as Trip[]),
-      ])
+    const { from, to } = monthRange(month)
+    const range = `occurred_at=gte.${encodeURIComponent(from)}&occurred_at=lt.${encodeURIComponent(to)}`
+    const P = {
+      acc: 'accounts?select=*&order=sort.asc,name.asc',
+      bal: 'account_balances?select=*&order=sort.asc',
+      cat: 'categories?select=id,name,kind,parent_id,sort&order=sort.asc',
+      rul: 'rules?select=*&order=priority.asc',
+      tx: `transactions?select=*&${range}&order=occurred_at.desc`,
+      tr: `transfers?select=*&${range}&order=occurred_at.desc`,
+      rev: 'ingest_log?select=id&status=eq.review&resolved=eq.false',
+      trp: 'trips?select=*&order=start_date.desc',
+    }
+    const apply = (
+      acc: Account[],
+      bal: AccountBalance[],
+      cat: Category[],
+      rul: Rule[],
+      tx: Transaction[],
+      tr: Transfer[],
+      rev: { id: string }[],
+      trp: Trip[],
+    ) => {
       setAccounts(acc)
       setBalances(bal.map((b) => ({ ...b, balance: Number(b.balance) })))
       setCategories(cat)
@@ -226,6 +236,41 @@ export function LedgerProvider({ children }: { children: ReactNode }) {
       setTransfers(tr.map((t) => ({ ...t, amount: Number(t.amount) })))
       setReviewCount(rev.length)
       setTrips(trp.map((x) => ({ ...x, budget: x.budget == null ? null : Number(x.budget), rate: x.rate == null ? null : Number(x.rate) })))
+    }
+    // Show the last saved copy at once, so balances appear instantly when the app opens; the network
+    // answer replaces it a moment later.
+    if (!shown.current.has(month)) {
+      const acc = peek<Account[]>(P.acc)
+      const bal = peek<AccountBalance[]>(P.bal)
+      if (acc && bal) {
+        apply(
+          acc,
+          bal,
+          peek<Category[]>(P.cat) ?? [],
+          peek<Rule[]>(P.rul) ?? [],
+          peek<Transaction[]>(P.tx) ?? [],
+          peek<Transfer[]>(P.tr) ?? [],
+          peek<{ id: string }[]>(P.rev) ?? [],
+          peek<Trip[]>(P.trp) ?? [],
+        )
+        shown.current.add(month)
+      }
+    }
+    try {
+      await flush()
+      const [acc, bal, cat, rul, tx, tr, rev, trp] = await Promise.all([
+        rest<Account[]>(P.acc),
+        rest<AccountBalance[]>(P.bal),
+        rest<Category[]>(P.cat),
+        rest<Rule[]>(P.rul),
+        rest<Transaction[]>(P.tx).catch(orEmpty<Transaction>),
+        rest<Transfer[]>(P.tr).catch(orEmpty<Transfer>),
+        rest<{ id: string }[]>(P.rev),
+        // trips table comes with migration 004; before that, just show no trips.
+        rest<Trip[]>(P.trp).catch(() => [] as Trip[]),
+      ])
+      apply(acc, bal, cat, rul, tx, tr, rev, trp)
+      shown.current.add(month)
     } catch (e) {
       setError(isNetworkError(e) ? t('Tiada internet, dan data ni belum pernah disimpan dalam phone.') : e instanceof Error ? e.message : String(e))
     } finally {

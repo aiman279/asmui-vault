@@ -211,6 +211,17 @@ function cacheGet(path: string): { at: number; text: string } | null {
   }
 }
 
+/** The last saved copy of a GET, without touching the network (for showing something instantly on open). */
+export function peek<T>(path: string): T | undefined {
+  const saved = cacheGet(path)
+  if (!saved?.text) return undefined
+  try {
+    return JSON.parse(saved.text) as T
+  } catch {
+    return undefined
+  }
+}
+
 const TIMEOUT_MS = 15_000
 
 /** Call PostgREST: rest('transactions?select=*&order=occurred_at.desc') */

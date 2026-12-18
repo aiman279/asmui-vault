@@ -1,6 +1,6 @@
 // Goals data: budgets, bills & subscriptions, savings goals, loans & BNPL, who owes who.
 import { useCallback, useEffect, useState } from 'react'
-import { rest } from '../lib/sb'
+import { getSession, rest } from '../lib/sb'
 import { localParts, monthKeyNow, monthRange, nowParts, shiftMonth, toIso } from './time'
 import { useLedger } from './useLedger'
 
@@ -291,8 +291,18 @@ export type MonthPlan = ReturnType<typeof monthPlan>
 
 export function useGoals() {
   const { refresh: refreshLedger, transactions, transfers } = useLedger()
-  const [data, setData] = useState<Data>(EMPTY)
-  const [loading, setLoading] = useState(true)
+  const month0 = monthKeyNow()
+  const snapKey = `sidecash-goals:${getSession()?.user.id ?? 'anon'}:${month0}`
+  // Start from the last saved copy so the Home cards show at once; the network replaces it.
+  const [data, setData] = useState<Data>(() => {
+    try {
+      const raw = localStorage.getItem(snapKey)
+      return raw ? { ...EMPTY, ...(JSON.parse(raw) as Partial<Data>) } : EMPTY
+    } catch {
+      return EMPTY
+    }
+  })
+  const [loading, setLoading] = useState(data === EMPTY)
   const [error, setError] = useState<string | null>(null)
   const month = monthKeyNow()
 
@@ -339,7 +349,7 @@ export function useGoals() {
       const monthSpend = lines
         .filter((x) => x.type === 'expense' || x.refund_of)
         .map((x) => ({ category_id: x.category_id, subcategory_id: x.subcategory_id, amount: x.type === 'income' ? -x.amount : x.amount }))
-      setData({
+      const next: Data = {
         budgets: num(budgets, ['amount']),
         goals: num(goals, ['target']),
         goalEntries: num(goalEntries, ['amount']),
@@ -353,14 +363,20 @@ export function useGoals() {
         monthLines: lines,
         ...withTransfers(savingPlans, num(savingMonths, ['target', 'saved']), new Set(offTotal), num(moves, ['amount'])),
         savingMissing,
-      })
+      }
+      setData(next)
+      try {
+        localStorage.setItem(snapKey, JSON.stringify(next))
+      } catch {
+        /* storage full: skip the saved copy */
+      }
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
       setError(/relation|does not exist|schema cache/i.test(msg) ? 'migration' : msg)
     } finally {
       setLoading(false)
     }
-  }, [month])
+  }, [month, snapKey])
 
   // Reload when ledger entries change (e.g. a new expense counts toward a budget).
   useEffect(() => {
