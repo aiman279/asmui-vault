@@ -403,7 +403,8 @@ const TOOLS = [
   },
   {
     name: 'pay_loan',
-    description: 'Pay a loan / BNPL instalment: records the expense and marks one instalment paid (or lowers a running balance).',
+    description:
+      "Pay a loan / BNPL instalment: marks one instalment paid (or lowers a running balance). If that month already has an expense of the same amount naming the loan, it is linked instead of adding another; otherwise the expense is recorded.",
     inputSchema: {
       type: 'object',
       required: ['loan'],
@@ -412,6 +413,8 @@ const TOOLS = [
         amount: { type: 'number', exclusiveMinimum: 0, description: 'defaults to the monthly payment' },
         account: { type: 'string' },
         date: S.date,
+        already_recorded: { type: 'boolean', description: 'true = only mark paid, never add an expense; false = always add a new expense' },
+        allow_duplicate: { type: 'boolean', description: 'only after the user confirms paying again in a month already marked paid' },
       },
     },
   },
@@ -793,10 +796,26 @@ async function callTool(name: string, a: Row): Promise<unknown> {
       if (!(amount > 0)) throw new Error('amount is required (this one varies)')
       const month = (isDate(a.date) ? a.date : todayMY()).slice(0, 7)
       const already = await db<Row[]>(`${isBill ? 'bill_payments' : 'loan_payments'}?select=id&${uid()}&${isBill ? 'bill_id' : 'loan_id'}=eq.${item.id}&month=eq.${month}`)
-      if (already.length && !a.allow_duplicate && isBill) return { needs_confirmation: `${item.name} is already marked paid for ${month}. Ask the user before paying again.` }
+      if (already.length && !a.allow_duplicate) return { needs_confirmation: `${item.name} is already marked paid for ${month}. Ask the user before paying again.` }
       let txId: string | null = null
+      let createdTx = false
       let accountName: string | null = null
-      if (!(isBill && a.already_recorded === true)) {
+      // The month's payment may already be an entry (imported, or typed in the app): link it instead of adding another.
+      if (!isBill && a.already_recorded !== false) {
+        const [y, mo] = month.split('-').map(Number)
+        const next = mo === 12 ? `${y + 1}-01` : `${y}-${String(mo + 1).padStart(2, '0')}`
+        const found = await db<Row[]>(
+          `transactions?select=id,note,account_id&${uid()}&type=eq.expense&amount=eq.${amount}` +
+            `&occurred_at=gte.${enc(dayStart(`${month}-01`))}&occurred_at=lt.${enc(dayStart(`${next}-01`))}`,
+        )
+        const taken = new Set((await db<Row[]>(`loan_payments?select=transaction_id&${uid()}&transaction_id=not.is.null`)).map((r) => r.transaction_id))
+        const hit = found.find((x) => !taken.has(x.id) && String(x.note ?? '').toLowerCase().includes(String(item.name).toLowerCase()))
+        if (hit) {
+          txId = String(hit.id)
+          accountName = (await accounts()).find((x) => x.id === hit.account_id)?.name ?? null
+        }
+      }
+      if (!txId && !(a.already_recorded === true)) {
         const acc = a.account ? await resolveAccount(a.account) : item.account_id ? (await accounts()).find((x) => x.id === item.account_id) : undefined
         accountName = acc?.name ?? null
         const [tx] = await db<Row[]>('transactions', {
@@ -804,10 +823,11 @@ async function callTool(name: string, a: Row): Promise<unknown> {
           body: JSON.stringify({ user_id: USER_ID, type: 'expense', amount, account_id: acc?.id ?? null, category_id: isBill ? item.category_id : 'bnpl', note: item.name, occurred_at: toIso(a.date), source: 'ai' }),
         })
         txId = String(tx.id)
+        createdTx = true
       }
       if (isBill) {
         await db('bill_payments', { method: 'POST', body: JSON.stringify({ user_id: USER_ID, bill_id: item.id, month, amount, transaction_id: txId }) })
-        return { paid: item.name, amount, month, account: accountName, expense_recorded: Boolean(txId) }
+        return { paid: item.name, amount, month, account: accountName, expense_recorded: createdTx }
       }
       await db('loan_payments', { method: 'POST', body: JSON.stringify({ user_id: USER_ID, loan_id: item.id, amount, month, transaction_id: txId }) })
       const patch =
@@ -816,7 +836,7 @@ async function callTool(name: string, a: Row): Promise<unknown> {
           : { running_balance: r2(Math.max(0, Number(item.running_balance ?? 0) - amount)) }
       await db(`loans?id=eq.${item.id}`, { method: 'PATCH', body: JSON.stringify(patch) })
       const owed = item.tenure_months != null ? r2(Number(item.monthly_payment) * Math.max(0, Number(item.tenure_months) - Number(item.paid_count) - 1)) : (patch as { running_balance: number }).running_balance
-      return { paid: item.name, amount, account: accountName, owed_now: owed, ...('paid_count' in patch ? { instalments: `${patch.paid_count} of ${item.tenure_months}` } : {}) }
+      return { paid: item.name, amount, account: accountName, owed_now: owed, linked_existing_entry: txId != null && !createdTx, ...('paid_count' in patch ? { instalments: `${patch.paid_count} of ${item.tenure_months}` } : {}) }
     }
 
     case 'add_to_goal': {
