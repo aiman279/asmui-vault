@@ -426,6 +426,10 @@ export function LedgerProvider({ children }: { children: ReactNode }) {
       return run(async () => {
         if (id) {
           const rows = await rest<{ id: string }[]>(`transactions?id=eq.${id}`, { method: 'PATCH', body: json(data) })
+          // A bill payment linked to this entry keeps the same amount (Goals shows it as "paid").
+          if (typeof data.amount === 'number') {
+            await rest(`bill_payments?transaction_id=eq.${id}`, { method: 'PATCH', body: json({ amount: data.amount }) }).catch(() => {})
+          }
           return rows?.[0]?.id ?? id
         }
         // New entry: give it its id now, so it can be queued and sent later without duplicates.

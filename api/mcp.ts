@@ -380,6 +380,8 @@ const TOOLS = [
         account: { type: 'string' },
         category: { type: 'string' },
         active: { type: 'boolean' },
+        paid_amount: { type: 'number', exclusiveMinimum: 0, description: "correct the amount recorded as paid for a month (fixes the Goals 'paid' figure; moves no money)" },
+        paid_month: { type: 'string', pattern: '^\\d{4}-\\d{2}$', description: 'month for paid_amount, YYYY-MM (default this month)' },
       },
     },
   },
@@ -613,6 +615,10 @@ async function callTool(name: string, a: Row): Promise<unknown> {
       if (typeof a.refund_of === 'string') patch.refund_of = a.refund_of || null
       if (!Object.keys(patch).length) throw new Error('Nothing to change')
       const [row] = await db<Row[]>(`transactions?${uid()}&id=eq.${enc(a.id)}`, { method: 'PATCH', body: JSON.stringify(patch) })
+      // A bill payment linked to this entry keeps the same amount (Goals shows it as "paid").
+      if (patch.amount !== undefined && Number(patch.amount) !== Number(cur.amount)) {
+        await db(`bill_payments?${uid()}&transaction_id=eq.${enc(a.id)}`, { method: 'PATCH', body: JSON.stringify({ amount: patch.amount }) }).catch(() => null)
+      }
       return { updated: (await shapeTx([row]))[0], before: (await shapeTx([cur]))[0] }
     }
 
@@ -746,9 +752,21 @@ async function callTool(name: string, a: Row): Promise<unknown> {
       if (a.account) patch.account_id = (await resolveAccount(a.account)).id
       if (typeof a.category === 'string' && a.category) patch.category_id = (await resolveCategory(a.category, undefined)).category_id
       if (typeof a.active === 'boolean') patch.active = a.active
-      if (!Object.keys(patch).length) throw new Error('Nothing to change')
-      const [row] = await db<Row[]>(`bills?id=eq.${bill.id}`, { method: 'PATCH', body: JSON.stringify(patch) })
-      return { updated: row.name, due_day: row.due_day, amount: row.amount == null ? null : Number(row.amount), active: row.active }
+      let paid: Row | null = null
+      if (typeof a.paid_amount === 'number' && a.paid_amount > 0) {
+        const month = typeof a.paid_month === 'string' && /^\d{4}-\d{2}$/.test(a.paid_month) ? a.paid_month : todayMY().slice(0, 7)
+        const rows = await db<Row[]>(`bill_payments?${uid()}&bill_id=eq.${bill.id}&month=eq.${month}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ amount: r2(a.paid_amount) }),
+        })
+        if (!rows.length) throw new Error(`${bill.name} has no payment recorded for ${month}. Use pay_bill to record one.`)
+        paid = { month, amount: Number(rows[0].amount) }
+      }
+      if (!Object.keys(patch).length && !paid) throw new Error('Nothing to change')
+      const [row] = Object.keys(patch).length
+        ? await db<Row[]>(`bills?id=eq.${bill.id}`, { method: 'PATCH', body: JSON.stringify(patch) })
+        : [bill]
+      return { updated: row.name, due_day: row.due_day, amount: row.amount == null ? null : Number(row.amount), active: row.active, ...(paid ? { paid } : {}) }
     }
 
     case 'pay_bill':
