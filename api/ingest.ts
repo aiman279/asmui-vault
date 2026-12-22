@@ -8,6 +8,7 @@
 
 import {
   findCategoryRule,
+  GENERIC_NAME,
   findSkipRule,
   matchAccount,
   mentionsOwner,
@@ -124,6 +125,12 @@ async function notify(message: { title: string; body: string; url: string; tag: 
   await Promise.race([work, new Promise((r) => setTimeout(r, 4000))])
 }
 const DUPLICATE_WINDOW_MIN = 3
+const TNG_TWIN_WINDOW_MIN = 2
+const TNG_APP = /\btng\b|touch\s*'?n\s*go/i
+function isGenericNote(note: string | null | undefined): boolean {
+  const n = (note ?? '').trim()
+  return !n || GENERIC_NAME.test(n) || /^(payment|your payment is successful!?)$/i.test(n)
+}
 // Without the owner's name we still pair two sides when they are close in time,
 // the amount matches exactly, only one candidate fits, and one side reads like a transfer.
 const QUICK_MATCH_WINDOW_MIN = 5
@@ -329,6 +336,26 @@ export async function POST(request: Request): Promise<Response> {
     )
     if (dupes.length) return await log('duplicate', 'Notification sama diterima dua kali', { parsed, transaction_id: dupes[0].id })
 
+    // 1a) TNG sends two different alerts for one payment ("You have paid RM50.00 for Touch 'n Go Sdn. Bhd." and
+    //     "Travel Pass: … My50 Pass"). A second TNG spend of the exact same amount within 2 minutes is the same
+    //     payment: keep one entry, and take the shop name from whichever alert has one.
+    if (parsed.direction === 'expense' && TNG_APP.test(app)) {
+      const twin = await db<{ id: string; note: string | null; counterparty: string | null }[]>(
+        `transactions?user_id=eq.${USER_ID}&account_id=eq.${account.id}&type=eq.expense&amount=eq.${parsed.amount}&source=eq.auto` +
+          `&occurred_at=gte.${encodeURIComponent(minutesAgo(occurredAt, TNG_TWIN_WINDOW_MIN))}&select=id,note,counterparty&order=occurred_at.desc&limit=1`,
+      )
+      if (twin.length) {
+        const better = parsed.counterparty
+        if (better && !TNG_APP.test(better) && (!twin[0].counterparty || isGenericNote(twin[0].note) || TNG_APP.test(twin[0].counterparty))) {
+          await db(`transactions?id=eq.${twin[0].id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ note: better, counterparty: better }),
+          }).catch(() => {})
+        }
+        return await log('duplicate', 'TNG hantar dua notification untuk satu bayaran', { parsed, transaction_id: twin[0].id })
+      }
+    }
+
     // 1b) Money put into ASNB (ASB): ASNB has no alerts here, so the bank's own alert is the only sign of it.
     //     Record it as a transfer into that account, which also ticks the month's saving plan.
     if (parsed.direction === 'expense' && ASNB_TEXT.test(`${parsed.counterparty ?? ''} ${parsed.text}`)) {
@@ -491,7 +518,14 @@ export async function POST(request: Request): Promise<Response> {
       parsed.direction === 'expense' ? await matchCommitment(`${parsed.text} ${parsed.counterparty ?? ''}`, parsed.amount, account.id, occurredAt).catch(() => null) : null
     const finalCategory = rule?.category_id ? categoryId : (commitment?.category_id ?? categoryId)
     const finalSub = rule?.category_id ? subcategoryId : commitment ? null : subcategoryId
-    const note = parsed.counterparty ?? (isWallet ? String(payload.merchant ?? 'Apple Pay') : title || app)
+    const viaQr = /\bqr\b|scan|merchant/i.test(parsed.text)
+    // No shop name in the alert: say where it came from ("AEON QR", "TNG") rather than "Your payment is successful!".
+    const fallback = () => {
+      const short = account.name.replace(/\s+bank$/i, '').trim() || app
+      if (title && !isGenericNote(title) && !/^(?:tng|touch|aeon|maybank|mae|cimb|grab|bolt)/i.test(title)) return title
+      return viaQr || /aeon/i.test(app) ? `${short} QR` : short
+    }
+    const note = parsed.counterparty ?? (isWallet ? String(payload.merchant ?? 'Apple Pay') : fallback())
     const [tx] = await db<{ id: string }[]>('transactions', {
       method: 'POST',
       body: JSON.stringify({
@@ -512,7 +546,7 @@ export async function POST(request: Request): Promise<Response> {
           ? 'card'
           : /duitnow|transfer|ibg|instant/i.test(parsed.text)
             ? 'transfer'
-            : /\bqr\b|scan|merchant/i.test(parsed.text)
+            : viaQr
               ? 'qr'
               : /\bcard\b|kad|debit|visa|mastercard/i.test(parsed.text)
                 ? 'card'

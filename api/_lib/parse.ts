@@ -61,6 +61,9 @@ function cleanName(s: string): string {
     .slice(0, 80)
 }
 
+/** Words that say a payment happened but name no shop ("Payment", "Your payment is successful!"). */
+export const GENERIC_NAME = /^(?:your\s+)?(?:payment|pembayaran|transaction|transaksi|purchase|notification|alert)?\s*(?:is|was|has been)?\s*(?:successful(?:ly)?|berjaya|completed|done)?\s*[!.]?$/i
+
 export function parseAlert(title: string, body: string): ParsedAlert {
   const text = `${title ?? ''} ${body ?? ''}`.replace(/\s+/g, ' ').trim()
   const m = text.match(AMOUNT_RE)
@@ -75,16 +78,16 @@ export function parseAlert(title: string, body: string): ParsedAlert {
   const re = (words: string) => new RegExp(String.raw`\b(?:${words})\s+(.+?)${stop}`, 'i')
   const order =
     direction === 'expense'
-      ? [re('at|di'), re('to|kepada|ke'), re('from|daripada|dari')]
+      ? [re('at|di'), re(String.raw`(?:paid|dibayar|bayar|payment of|pembayaran(?: sebanyak)?)\s+RM\s?[\d.,]+\s+(?:for|untuk)`), re('to|kepada|ke'), re('from|daripada|dari')]
       : [re('from|daripada|dari'), re('to|kepada|ke'), re('at|di')]
   let counterparty: string | null = null
   // Bank boilerplate ("Call the no at the back of your card…") is not a merchant.
-  const cpText = text.replace(/[^.!]*\b(call|hubungi|if you need assistance|if this wasn't you)\b[^.!]*[.!]?/gi, ' ')
+  const cpText = text.replace(/\bSdn\.\s*Bhd\.?/gi, 'Sdn Bhd').replace(/[^.!]*\b(call|hubungi|if you need assistance|if this wasn't you)\b[^.!]*[.!]?/gi, ' ')
   for (const r of order) {
     const hit = cpText.match(r)
     if (!hit) continue
     const name = cleanName(hit[1])
-    if (name && !/^(your|akaun anda|you|anda)\b/i.test(name)) {
+    if (name && !/^(your|akaun anda|you|anda)\b/i.test(name) && !GENERIC_NAME.test(name)) {
       counterparty = name
       break
     }
