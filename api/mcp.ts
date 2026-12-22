@@ -617,7 +617,18 @@ async function callTool(name: string, a: Row): Promise<unknown> {
       const [row] = await db<Row[]>(`transactions?${uid()}&id=eq.${enc(a.id)}`, { method: 'PATCH', body: JSON.stringify(patch) })
       // A bill payment linked to this entry keeps the same amount (Goals shows it as "paid").
       if (patch.amount !== undefined && Number(patch.amount) !== Number(cur.amount)) {
-        await db(`bill_payments?${uid()}&transaction_id=eq.${enc(a.id)}`, { method: 'PATCH', body: JSON.stringify({ amount: patch.amount }) }).catch(() => null)
+        const linked = await db<Row[]>(`bill_payments?${uid()}&transaction_id=eq.${enc(a.id)}`, { method: 'PATCH', body: JSON.stringify({ amount: patch.amount }) }).catch(() => [] as Row[])
+        // Imported entries carry the bill in their note ("Bill: Progress interest (2026-12)") but no link: link them now.
+        const m = !linked.length ? String(row.note ?? '').match(/Bill:\s*(.+?)\s*\((\d{4}-\d{2})\)/) : null
+        if (m) {
+          const [bill] = await db<Row[]>(`bills?select=id&${uid()}&name=eq.${enc(m[1])}`).catch(() => [] as Row[])
+          if (bill) {
+            await db(`bill_payments?${uid()}&bill_id=eq.${bill.id}&month=eq.${m[2]}&transaction_id=is.null`, {
+              method: 'PATCH',
+              body: JSON.stringify({ amount: patch.amount, transaction_id: row.id }),
+            }).catch(() => null)
+          }
+        }
       }
       return { updated: (await shapeTx([row]))[0], before: (await shapeTx([cur]))[0] }
     }
