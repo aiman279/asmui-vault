@@ -2958,3 +2958,33 @@ a.row:active {
 .drv-row__date small { margin-top: 2px; font-size: 0.62rem; color: var(--muted); }
 .drv-row__bar { display: block; height: 4px; margin-top: 8px; border-radius: 999px; background: var(--card-2); overflow: hidden; }
 .drv-row__bar span { display: block; height: 100%; border-radius: 999px; background: var(--green); }
+
+/* ───────── Weekly balance check ───────── */
+.bc-nudge { display: flex; align-items: center; gap: 12px; color: var(--text); text-decoration: none; padding: 14px 16px; }
+.bc-nudge > svg:first-child { color: var(--green); flex: none; }
+.bc-nudge > svg:last-child { color: var(--muted); flex: none; margin-left: auto; }
+.bc-nudge span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.bc-nudge b { font-size: 0.95rem; font-weight: 600; }
+.bc-nudge small { font-size: 0.78rem; color: var(--muted); }
+.bc-row { align-items: center; }
+.bc-row__dot { flex: none; width: 10px; height: 34px; margin-right: 12px; border-radius: 4px; }
+.bc-row__act { display: flex; gap: 6px; flex: none; margin-left: 8px; }
+.bc-btn {
+  display: inline-flex; align-items: center; gap: 4px; padding: 7px 11px; border: 0; border-radius: 999px;
+  background: var(--card-2); color: var(--text); font: inherit; font-size: 0.82rem; font-weight: 600;
+}
+.bc-btn.is-on { background: var(--green-soft); color: var(--green); }
+.bc-btn--ghost { background: transparent; color: var(--muted); }
+.bc-row__input {
+  width: 104px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--card-2); color: var(--text); font: inherit; font-size: 0.95rem; text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.bc-done { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; padding: 28px 18px; }
+.bc-done__icon {
+  display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%;
+  background: var(--green-soft); color: var(--green); margin-bottom: 4px;
+}
+.bc-done strong { font-size: 1.2rem; }
+.bc-done .btn { margin-top: 12px; }
+

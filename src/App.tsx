@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { Layout } from './components/Layout'
 import { EntryProvider } from './ledger/EntrySheet'
 import { AccountsPage } from './ledger/pages/AccountsPage'
+import { BalanceCheckPage } from './ledger/pages/BalanceCheckPage'
 import { DriverPage } from './ledger/pages/DriverPage'
 import { HomePage } from './ledger/pages/HomePage'
 import { MorePage } from './ledger/pages/MorePage'
@@ -35,6 +36,7 @@ export default function App() {
               <Route path="travel/:id" element={<TripPage />} />
               <Route path="akaun" element={<AccountsPage />} />
               <Route path="semak" element={<ReviewPage />} />
+              <Route path="baki" element={<BalanceCheckPage />} />
               <Route path="peraturan" element={<RulesPage />} />
               <Route path="setup" element={<SetupPage />} />
               <Route path="*" element={<Navigate to="/" replace />} />

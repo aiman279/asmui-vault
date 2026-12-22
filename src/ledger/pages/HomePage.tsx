@@ -10,6 +10,7 @@ import { ErrorBanner, LedgerGate, money } from '../ui'
 import { useLedger } from '../useLedger'
 import { lang, t } from '../i18n'
 import { ReconcileSheet } from '../Reconcile'
+import { balanceCheckDue } from '../balanceCheck'
 import { useAiAvailable } from '../scan'
 import { billDue, loanNextDue, monthPlan, useGoals, type GoalsApi } from '../goals'
 import { StillYoursMini } from '../StillYours'
@@ -332,6 +333,17 @@ function HomeInner() {
       </div>
 
       {!g.error && !g.loading ? <StillYoursMini plan={plan} hidden={hidden} /> : null}
+
+      {balanceCheckDue() ? (
+        <Link to="/baki" className="card bc-nudge">
+          <Icon name="check" size={18} />
+          <span>
+            <b>{t('Semak baki minggu ni')}</b>
+            <small>{t('1 minit: banding dengan app bank supaya baki tak lari')}</small>
+          </span>
+          <Icon name="chevron" size={16} />
+        </Link>
+      ) : null}
 
       <div className="quick">
         <button type="button" onClick={() => open({ mode: 'new', kind: 'expense' })}>

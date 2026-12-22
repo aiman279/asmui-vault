@@ -1,5 +1,6 @@
 // GET /api/cron — run daily at 9am Malaysia time by Vercel Cron (see vercel.json).
 // 1) Posts due recurring entries (e.g. caruman KWSP).  2) Sends a push reminder for bills / instalments due soon.
+// 3) Sundays: a push asking the user to check every account's balance against the bank apps (/baki).
 // Env: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, CRON_SECRET (Vercel sends it as "Authorization: Bearer <CRON_SECRET>"),
 //      VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY (optional VAPID_SUBJECT) for push.
 import { addDays, dueSoon } from './_lib/due.js'
@@ -93,6 +94,38 @@ async function remind(today: string): Promise<{ users: number; sent: number; ite
   return { users: users.length, sent, items }
 }
 
+/** Sundays: list each account's balance and ask the user to compare with the bank apps (opens /baki). */
+async function balanceCheck(today: string): Promise<{ sent: number } | { skipped: string }> {
+  if (new Date(`${today}T00:00:00Z`).getUTCDay() !== 0) return { skipped: 'not Sunday' }
+  if (!VAPID_PUBLIC || !VAPID_PRIVATE) return { skipped: 'no VAPID keys' }
+  const subs = await db<{ id: string; user_id: string; endpoint: string; p256dh: string; auth: string }[]>(
+    'push_subscriptions?select=id,user_id,endpoint,p256dh,auth',
+  ).catch(() => [])
+  let sent = 0
+  for (const uid of [...new Set(subs.map((s) => s.user_id))]) {
+    const accs = await db<{ name: string; balance: number }[]>(
+      `account_balances?user_id=eq.${uid}&archived=eq.false&in_total=eq.true&select=name,balance&order=sort.asc`,
+    ).catch(() => [])
+    if (!accs.length) continue
+    const message = {
+      title: 'Semak baki minggu ni',
+      body: `${accs.map((a) => `${a.name} RM${Number(a.balance).toFixed(2)}`).join(' · ')}. Sama dengan app bank?`,
+      url: '/baki',
+      tag: `bal-${today}`,
+    }
+    for (const s of subs.filter((x) => x.user_id === uid)) {
+      try {
+        const status = await sendPush(s, message, { publicKey: VAPID_PUBLIC, privateKey: VAPID_PRIVATE, subject: VAPID_SUBJECT })
+        if (status === 404 || status === 410) await db(`push_subscriptions?id=eq.${s.id}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } })
+        else if (status < 300) sent++
+      } catch {
+        /* one bad subscription should not stop the rest */
+      }
+    }
+  }
+  return { sent }
+}
+
 function myt(): { month: string; day: number } {
   const p = Object.fromEntries(
     new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur', year: 'numeric', month: '2-digit', day: '2-digit' })
@@ -136,5 +169,6 @@ export async function GET(request: Request): Promise<Response> {
   }
   const today = `${month}-${String(day).padStart(2, '0')}`
   const reminders = await remind(today).catch((e: Error) => ({ error: e.message }))
-  return new Response(JSON.stringify({ ok: true, month, posted, reminders }), { headers: { 'Content-Type': 'application/json' } })
+  const balances = await balanceCheck(today).catch((e: Error) => ({ error: e.message }))
+  return new Response(JSON.stringify({ ok: true, month, posted, reminders, balances }), { headers: { 'Content-Type': 'application/json' } })
 }
