@@ -2,6 +2,7 @@
 import type { CSSProperties } from 'react'
 
 const P: Record<string, string> = {
+  qr: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2.5v2.5H14zM17.5 17.5H20V20h-2.5zM14 19h2.5M19 14v2',
   utensils: 'M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M17 3c-1.7 0-3 2-3 5.5 0 2.3 1.2 3.5 3 3.5v9',
   cart: 'M3 4h2l2.3 10.5h10.4L20 7H6',
   car: 'M5 17h14M5 17v-5l2-5h10l2 5v5M5 17v2M19 17v2M3 12h18',

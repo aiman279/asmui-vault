@@ -8,6 +8,9 @@ import { useLedger } from '../useLedger'
 import { t } from '../i18n'
 import { ReconcileSheet } from '../Reconcile'
 import { WalletCard } from '../WalletCard'
+import { deleteQr, qrFromFile, saveQr, useQrImages } from '../qr'
+import { Icon } from '../icons'
+import { QrViewer } from '../QrViewer'
 
 const TYPE_LABEL: Record<AccountType, string> = {
   bank: 'Bank',
@@ -101,6 +104,83 @@ function AccountsInner() {
   )
 }
 
+/** Upload / replace / remove the account's "receive money" QR (picked from the photo album). */
+function QrField({ account }: { account: Account }) {
+  const { images } = useQrImages(true)
+  const [img, setImg] = useState<string | null | undefined>(undefined)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const [show, setShow] = useState(false)
+  const current = img === undefined ? images.get(account.id) : img
+  async function pick(file: File) {
+    setBusy(true)
+    setErr(null)
+    try {
+      const data = await qrFromFile(file)
+      await saveQr(account.id, data)
+      setImg(data)
+    } catch (e) {
+      setErr(e instanceof Error && /relation|schema cache|Could not find/i.test(e.message) ? t('Jalankan supabase/migration_012_account_qr.sql dulu.') : t('Tak dapat simpan QR. Cuba lagi.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="field">
+      {t('QR terima duit')}
+      <div className="qr-field">
+        {current ? (
+          <button type="button" className="qr-field__thumb" onClick={() => setShow(true)} aria-label={t('Tunjuk QR')}>
+            <img src={current} alt="" />
+          </button>
+        ) : (
+          <span className="qr-field__empty">
+            <Icon name="qr" size={26} />
+          </span>
+        )}
+        <div className="qr-field__actions">
+          <label className="btn">
+            {busy ? t('Menyimpan…') : current ? t('Tukar QR') : t('Pilih QR dari album')}
+            <input
+              type="file"
+              accept="image/*"
+              hidden
+              disabled={busy}
+              onChange={(e) => {
+                const f = e.target.files?.[0]
+                e.target.value = ''
+                if (f) void pick(f)
+              }}
+            />
+          </label>
+          {current ? (
+            <button
+              type="button"
+              className="link"
+              disabled={busy}
+              onClick={async () => {
+                if (!window.confirm(t('Buang QR akaun ni?'))) return
+                setBusy(true)
+                try {
+                  await deleteQr(account.id)
+                  setImg(null)
+                } finally {
+                  setBusy(false)
+                }
+              }}
+            >
+              {t('Buang')}
+            </button>
+          ) : null}
+        </div>
+      </div>
+      {err ? <p className="small" style={{ color: 'var(--red)' }}>{err}</p> : null}
+      <p className="small faint">{t('Screenshot QR DuitNow "terima duit" dari app bank. QR ni cuma untuk orang bayar kepada kau.')}</p>
+      {show && current ? <QrViewer accounts={[account]} startId={account.id} onClose={() => setShow(false)} /> : null}
+    </div>
+  )
+}
+
 function AccountSheet({ account, onClose, onReconcile }: { account: Account | null; onClose: () => void; onReconcile: (id: string) => void }) {
   const { saveAccount, accounts } = useLedger()
   const [name, setName] = useState(account?.name ?? '')
@@ -176,6 +256,7 @@ function AccountSheet({ account, onClose, onReconcile }: { account: Account | nu
           {t('Bank atau e-wallet')}
           <BankPicker value={logo} onChange={setLogo} />
         </div>
+        {account ? <QrField account={account} /> : <p className="small faint">{t('QR terima duit boleh ditambah lepas akaun disimpan.')}</p>}
         <label className="check">
           <input type="checkbox" checked={inTotal} onChange={(e) => setInTotal(e.target.checked)} />
           {t('Kira dalam "Jumlah baki" dan laporan bulanan')}

@@ -15,6 +15,8 @@ import { billDue, loanNextDue, monthPlan, useGoals, type GoalsApi } from '../goa
 import { StillYoursMini } from '../StillYours'
 import { nowParts } from '../time'
 import { cardColor, WalletCard } from '../WalletCard'
+import { useQrIds } from '../qr'
+import { QrViewer } from '../QrViewer'
 
 const HIDE_KEY = 'sidecash-hide-balance'
 
@@ -73,7 +75,7 @@ export function HomePage() {
 }
 
 function HomeInner() {
-  const { balances, transactions, reportTransactions, feed, reviewCount, month, setMonth } = useLedger()
+  const { accounts, balances, transactions, reportTransactions, feed, reviewCount, month, setMonth } = useLedger()
   const open = useEntry()
   const [hidden, setHidden] = useState(() => {
     try {
@@ -102,6 +104,8 @@ function HomeInner() {
   const current = visible[Math.min(index, visible.length - 1)]
   const totals = useMemo(() => monthTotals(reportTransactions), [reportTransactions])
   const g = useGoals()
+  const qr = useQrIds()
+  const [qrOpen, setQrOpen] = useState<string | null>(null)
   const plan = useMemo(
     () => monthPlan(g, new Set(balances.filter((b) => b.in_total === false).map((b) => b.id))),
     [g, balances],
@@ -339,6 +343,11 @@ function HomeInner() {
         <button type="button" onClick={() => open({ mode: 'new', kind: 'transfer' })}>
           <Icon name="transfer" size={16} /> Transfer
         </button>
+        {qr.ids.size ? (
+          <button type="button" onClick={() => setQrOpen(visible.find((b) => qr.ids.has(b.id))?.id ?? '')}>
+            <Icon name="qr" size={16} /> QR
+          </button>
+        ) : null}
         {ai ? <label className="quick__btn">
           <Icon name="camera" size={16} /> {t('Scan resit')}
           <input
@@ -399,7 +408,19 @@ function HomeInner() {
                 setFixing(b.id)
               }}
               extra={
-                b.type === 'investment' ? (
+                qr.ids.has(b.id) ? (
+                  <button
+                    type="button"
+                    className="wcard__btn wcard__btn--icon"
+                    aria-label={`QR ${b.name}`}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setQrOpen(b.id)
+                    }}
+                  >
+                    <Icon name="qr" size={18} />
+                  </button>
+                ) : b.type === 'investment' ? (
                   <button
                     type="button"
                     className="wcard__btn"
@@ -470,6 +491,13 @@ function HomeInner() {
         )}
       </div>
       {fixing ? <ReconcileSheet accountId={fixing} onClose={() => setFixing(null)} /> : null}
+      {qrOpen !== null ? (
+        <QrViewer
+          accounts={visible.map((b) => accounts.find((a) => a.id === b.id)).filter((a): a is NonNullable<typeof a> => Boolean(a))}
+          startId={qrOpen}
+          onClose={() => setQrOpen(null)}
+        />
+      ) : null}
     </div>
   )
 }
