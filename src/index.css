@@ -2888,26 +2888,73 @@ a.row:active {
   margin-top: 6px;
 }
 
-/* Driver: this week */
-.driver-week__main {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
-  gap: 12px;
-  margin-bottom: 8px;
+/* ───────── Driver page ───────── */
+.drv-hero { display: flex; flex-direction: column; gap: 6px; padding: 4px 2px 2px; }
+.drv-hero__label { font-size: 0.85rem; color: var(--muted); }
+.drv-hero__num {
+  display: flex; align-items: baseline; gap: 4px;
+  font-size: 2.6rem; font-weight: 650; letter-spacing: -0.035em;
+  font-variant-numeric: tabular-nums; line-height: 1.05;
+}
+.drv-hero__num small { font-size: 1.1rem; font-weight: 600; color: var(--muted); }
+.drv-hero__num.neg { color: var(--red); }
+.drv-hero__cents { margin-left: -4px; font-size: 1.5rem; color: var(--muted); }
+.drv-hero__chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.drv-hero__chips span {
+  padding: 5px 10px; border-radius: 999px; background: var(--card-2); color: var(--muted);
+  font-size: 0.78rem; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.drv-hero__chips span.neg { color: var(--red); }
+
+.drv-c--bolt { background: #32d74b; }
+.drv-c--grab { background: #64d2ff; }
+.drv-c--fuel { background: #ff9f0a; }
+.drv-c--toll { background: #ffd60a; }
+
+.drv-split__bar { display: flex; gap: 3px; height: 10px; border-radius: 999px; overflow: hidden; }
+.drv-split__bar span { flex-basis: 0; min-width: 4px; }
+.drv-split__grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 12px; margin-top: 16px; }
+.drv-split__grid > div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.drv-split__grid span { display: flex; align-items: center; gap: 6px; font-size: 0.78rem; color: var(--muted); }
+.drv-split__grid i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.drv-split__grid strong { font-size: 1.15rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.drv-split__total {
+  margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line);
+  font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums;
 }
 
-.driver-week__main strong {
-  display: block;
-  font-size: 1.5rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
+.drv-week__head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.drv-week__label { display: block; font-size: 0.8rem; color: var(--muted); }
+.drv-week__head strong {
+  display: block; margin-top: 2px; font-size: 1.6rem; font-weight: 650;
+  letter-spacing: -0.02em; font-variant-numeric: tabular-nums;
 }
+.drv-week__delta {
+  display: flex; flex-direction: column; align-items: flex-end; padding: 6px 10px; border-radius: 12px;
+  font-size: 0.85rem; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.drv-week__delta small { font-size: 0.68rem; font-weight: 500; opacity: 0.8; }
+.drv-week__delta.up { color: var(--green); background: var(--green-soft); }
+.drv-week__delta.down { color: var(--red); background: var(--red-soft); }
+.drv-week__bars { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin-top: 16px; }
+.drv-week__day { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
+.drv-week__track {
+  display: flex; align-items: flex-end; width: 100%; height: 84px;
+  border-radius: 8px; background: var(--card-2); overflow: hidden;
+}
+.drv-week__track span { width: 100%; border-radius: 8px; background: var(--green); }
+.drv-week__track span.neg { background: var(--red); }
+.drv-week__day.is-future .drv-week__track { opacity: 0.45; }
+.drv-week__amt { min-height: 1em; font-size: 0.68rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.drv-week__dow { font-size: 0.72rem; color: var(--muted); }
+.drv-week__day.is-today .drv-week__dow { color: var(--text); font-weight: 700; }
 
-.driver-week__main .in {
-  color: var(--green);
+.drv-row { align-items: center; }
+.drv-row__date {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; flex: none;
+  width: 42px; height: 42px; margin-right: 12px; border-radius: 12px; background: var(--card-2); line-height: 1;
 }
-
-.driver-week__main .neg {
-  color: var(--red);
-}
+.drv-row__date b { font-size: 1rem; font-variant-numeric: tabular-nums; }
+.drv-row__date small { margin-top: 2px; font-size: 0.62rem; color: var(--muted); }
+.drv-row__bar { display: block; height: 4px; margin-top: 8px; border-radius: 999px; background: var(--card-2); overflow: hidden; }
+.drv-row__bar span { display: block; height: 100%; border-radius: 999px; background: var(--green); }
