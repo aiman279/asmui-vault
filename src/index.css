@@ -2262,7 +2262,7 @@ a.row:active {
 }
 
 /* Home: big total + a mini stack of account colours (opens Accounts). */
-.hero {
+.home-hero {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
@@ -2270,7 +2270,7 @@ a.row:active {
   padding: 2px 2px 0;
 }
 
-.hero__label {
+.home-hero__label {
   display: flex;
   align-items: center;
   gap: 4px;
@@ -2278,7 +2278,7 @@ a.row:active {
   color: var(--muted);
 }
 
-.hero__num {
+.home-hero__num {
   display: flex;
   align-items: baseline;
   gap: 4px;
@@ -2289,17 +2289,17 @@ a.row:active {
   line-height: 1.1;
 }
 
-.hero__num small {
+.home-hero__num small {
   font-size: 1.05rem;
   font-weight: 600;
   color: var(--muted);
 }
 
-.hero__num.neg {
+.home-hero__num.neg {
   color: var(--red);
 }
 
-.hero__cents {
+.home-hero__cents {
   margin-left: -4px;
   font-size: 1.35rem;
   color: var(--muted);
@@ -2886,4 +2886,28 @@ a.row:active {
   font-size: 0.75rem;
   color: var(--faint);
   margin-top: 6px;
+}
+
+/* Driver: this week */
+.driver-week__main {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.driver-week__main strong {
+  display: block;
+  font-size: 1.5rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.driver-week__main .in {
+  color: var(--green);
+}
+
+.driver-week__main .neg {
+  color: var(--red);
 }

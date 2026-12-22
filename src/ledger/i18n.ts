@@ -109,6 +109,14 @@ const EN: Record<string, string> = {
   Bersih: 'Net',
   'Tiada rekod untuk tapisan ni.': 'No entries for this filter.',
   'Tiada rekod.': 'No entries.',
+  // driver week
+  "Lepas tolak loan kereta ({a}/bulan)": "After car loan ({a}/month)",
+  "Minggu ni": "This week",
+  "Bersih minggu ni": "Net this week",
+  "Minggu lepas": "Last week",
+  Income: "Income",
+  "Hari drive": "Days driven",
+  "Hari dari bulan lepas dalam minggu ni tak dikira.": "Days from last month in this week aren't counted.",
   // receive QR
   "Memuatkan QR…": "Loading QR…",
   "Belum ada QR. Tambah dalam Akaun → pilih akaun → QR terima duit.": "No QR yet. Add one in Accounts → pick an account → Receive QR.",

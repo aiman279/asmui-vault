@@ -304,22 +304,22 @@ function HomeInner() {
       <ErrorBanner />
       <DueSoon g={g} />
 
-      <div className="hero">
+      <div className="home-hero">
         <div>
-          <div className="hero__label">
+          <div className="home-hero__label">
             {t('Jumlah baki')}
             <button type="button" className="eye" onClick={toggleHidden} aria-label={hidden ? t('Tunjuk baki') : t('Sorok baki')}>
               <Icon name={hidden ? 'eyeOff' : 'eye'} size={16} />
             </button>
           </div>
-          <div className={`hero__num${total < 0 ? ' neg' : ''}`}>
+          <div className={`home-hero__num${total < 0 ? ' neg' : ''}`}>
             {hidden ? (
               'RM ••••'
             ) : (
               <>
                 <small>{total < 0 ? '−RM' : 'RM'}</small>
                 {Math.floor(Math.abs(round2(total))).toLocaleString('en-MY')}
-                <span className="hero__cents">.{Math.abs(round2(total)).toFixed(2).split('.')[1]}</span>
+                <span className="home-hero__cents">.{Math.abs(round2(total)).toFixed(2).split('.')[1]}</span>
               </>
             )}
           </div>
