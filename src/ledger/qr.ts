@@ -69,8 +69,12 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 
 /** Read the QR code inside a picture (a whole bank-app screenshot is fine). Null when none is found. */
 export function decodeQr(img: HTMLImageElement): string | null {
-  for (const side of [1200, 800, 1600]) {
-    const scale = Math.min(1, side / Math.max(img.naturalWidth, img.naturalHeight))
+  const long = Math.max(img.naturalWidth, img.naturalHeight)
+  // Small saved copies are scaled up (more pixels per square helps the reader); coloured codes
+  // (red, blue, yellow backgrounds) are also tried with each pixel's darkest / lightest channel.
+  for (const side of [1200, 1800, 800]) {
+    const scale = side / long
+    if (scale > 3) continue
     const w = Math.max(1, Math.round(img.naturalWidth * scale))
     const h = Math.max(1, Math.round(img.naturalHeight * scale))
     const canvas = document.createElement('canvas')
@@ -80,12 +84,26 @@ export function decodeQr(img: HTMLImageElement): string | null {
     if (!ctx) return null
     ctx.fillStyle = '#ffffff'
     ctx.fillRect(0, 0, w, h)
+    ctx.imageSmoothingEnabled = scale < 1
     ctx.drawImage(img, 0, 0, w, h)
-    const found = jsQR(ctx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'attemptBoth' })
-    if (found?.data) return found.data
-    if (scale === 1) break
+    const raw = ctx.getImageData(0, 0, w, h).data
+    for (const mode of ['raw', 'min', 'max'] as const) {
+      const px = mode === 'raw' ? raw : channel(raw, mode)
+      const found = jsQR(px, w, h, { inversionAttempts: 'attemptBoth' })
+      if (found?.data) return found.data
+    }
   }
   return null
+}
+
+function channel(src: Uint8ClampedArray, mode: 'min' | 'max'): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(src.length)
+  for (let i = 0; i < src.length; i += 4) {
+    const v = mode === 'min' ? Math.min(src[i], src[i + 1], src[i + 2]) : Math.max(src[i], src[i + 1], src[i + 2])
+    out[i] = out[i + 1] = out[i + 2] = v
+    out[i + 3] = 255
+  }
+  return out
 }
 
 /** Decode a saved picture (old QRs were stored as screenshots). */
