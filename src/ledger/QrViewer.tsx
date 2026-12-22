@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { t } from './i18n'
-import { useQrImages } from './qr'
+import { QR_TEXT, saveQr, useQrImages } from './qr'
+import { QrShow } from './QrCode'
 import type { Account } from './types'
 import { autoLogo, LogoTile } from './BankPicker'
 import { Icon } from './icons'
@@ -57,7 +58,13 @@ export function QrViewer({ accounts, startId, onClose }: { accounts: Account[]; 
           return (
             <div key={a.id} className="qrv__page">
               <div className="qrv__paper">
-                <img src={images.get(a.id)} alt={`QR ${a.name}`} />
+                <QrShow
+                  saved={images.get(a.id)!}
+                  alt={`QR ${a.name}`}
+                  className="qrv__code"
+                  onRead={(text) => void saveQr(a.id, QR_TEXT + text).catch(() => {})}
+                />
+                <span className="qrv__cap">DuitNow QR</span>
               </div>
               <div className="qrv__acc" style={{ background: `linear-gradient(135deg, ${c.c1}, ${c.c2})`, color: c.ink }}>
                 <span className="qrv__acc-logo">

@@ -1,5 +1,6 @@
 // "Receive money" QR images per account (DuitNow QR), kept in their own table so the account list stays light.
 import { useCallback, useEffect, useState } from 'react'
+import jsQR from 'jsqr'
 import { rest } from '../lib/sb'
 
 const missing = (e: unknown) => /relation|does not exist|schema cache|Could not find the table/i.test(e instanceof Error ? e.message : String(e))
@@ -54,16 +55,58 @@ export async function deleteQr(accountId: string): Promise<void> {
   await rest(`account_qr?account_id=eq.${accountId}`, { method: 'DELETE' })
 }
 
-/** Shrink a QR screenshot from the photo album to at most 640 px on its long side (JPEG on white). */
+/** Saved value that holds the QR's own text (redrawn crisp) instead of a picture of it. */
+export const QR_TEXT = 'qr:'
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const el = new Image()
+    el.onload = () => resolve(el)
+    el.onerror = () => reject(new Error('image'))
+    el.src = src
+  })
+}
+
+/** Read the QR code inside a picture (a whole bank-app screenshot is fine). Null when none is found. */
+export function decodeQr(img: HTMLImageElement): string | null {
+  for (const side of [1200, 800, 1600]) {
+    const scale = Math.min(1, side / Math.max(img.naturalWidth, img.naturalHeight))
+    const w = Math.max(1, Math.round(img.naturalWidth * scale))
+    const h = Math.max(1, Math.round(img.naturalHeight * scale))
+    const canvas = document.createElement('canvas')
+    canvas.width = w
+    canvas.height = h
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    if (!ctx) return null
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, w, h)
+    ctx.drawImage(img, 0, 0, w, h)
+    const found = jsQR(ctx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'attemptBoth' })
+    if (found?.data) return found.data
+    if (scale === 1) break
+  }
+  return null
+}
+
+/** Decode a saved picture (old QRs were stored as screenshots). */
+export async function decodeQrFrom(src: string): Promise<string | null> {
+  try {
+    return decodeQr(await loadImage(src))
+  } catch {
+    return null
+  }
+}
+
+/**
+ * From a QR screenshot in the photo album: keep the QR's text when it can be read (shown as a clean code),
+ * otherwise a picture shrunk to at most 640 px on its long side (JPEG on white).
+ */
 export async function qrFromFile(file: File): Promise<string> {
   const url = URL.createObjectURL(file)
   try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image()
-      el.onload = () => resolve(el)
-      el.onerror = () => reject(new Error('image'))
-      el.src = url
-    })
+    const img = await loadImage(url)
+    const text = decodeQr(img)
+    if (text) return QR_TEXT + text
     const scale = Math.min(1, 640 / Math.max(img.naturalWidth, img.naturalHeight))
     const w = Math.round(img.naturalWidth * scale)
     const h = Math.round(img.naturalHeight * scale)

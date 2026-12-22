@@ -7,6 +7,7 @@ import { ErrorBanner, LedgerGate, money, Sheet, Top } from '../ui'
 import { useLedger } from '../useLedger'
 import { t } from '../i18n'
 import { ReconcileSheet } from '../Reconcile'
+import { QrShow } from '../QrCode'
 import { WalletCard } from '../WalletCard'
 import { deleteQr, qrFromFile, saveQr, useQrImages } from '../qr'
 import { Icon } from '../icons'
@@ -131,7 +132,7 @@ function QrField({ account }: { account: Account }) {
       <div className="qr-field">
         {current ? (
           <button type="button" className="qr-field__thumb" onClick={() => setShow(true)} aria-label={t('Tunjuk QR')}>
-            <img src={current} alt="" />
+            <QrShow saved={current} alt="" />
           </button>
         ) : (
           <span className="qr-field__empty">

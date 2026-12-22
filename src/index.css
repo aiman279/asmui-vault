@@ -3018,3 +3018,9 @@ a.row:active {
 .bc-done strong { font-size: 1.2rem; }
 .bc-done .btn { margin-top: 12px; }
 
+/* Clean (redrawn) receive-money QR */
+.qrv__paper { gap: 6px; padding: 18px 18px 14px; }
+.qrv__paper .qrv__code { display: block; width: min(100%, 340px); height: auto; max-height: calc(64vh - 60px); aspect-ratio: 1; object-fit: contain; }
+.qrv__cap { font-size: 0.78rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #6b6b70; }
+.qr-field__thumb svg { display: block; width: 100%; height: 100%; }
+
