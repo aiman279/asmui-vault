@@ -127,6 +127,7 @@ const EN: Record<string, string> = {
   "{n} lagi nak disemak": "{n} left to check",
   "Simpan semakan": "Save check",
   "Beza direkod sebagai pelarasan, tak dikira dalam laporan belanja.": "Differences are saved as adjustments and aren't counted in spending reports.",
+  "DuitNow QR · terima duit": "DuitNow QR · receive money",
   // driver week
   Isn: "Mon",
   Sel: "Tue",

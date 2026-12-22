@@ -46,6 +46,12 @@ export function cardColor(b: Pick<AccountBalance, 'name' | 'type'>): string {
   return fill(b)[1]
 }
 
+/** Card gradient stops and the text colour that reads on them. */
+export function cardStyle(b: Pick<AccountBalance, 'name' | 'type'>): { c1: string; c2: string; ink: string } {
+  const [c1, c2] = fill(b)
+  return { c1, c2, ink: ink(c1) }
+}
+
 const TYPE_LABEL: Record<string, string> = {
   bank: 'Bank',
   ewallet: 'E-wallet',

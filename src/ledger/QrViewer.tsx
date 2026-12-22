@@ -4,11 +4,12 @@ import { createPortal } from 'react-dom'
 import { t } from './i18n'
 import { useQrImages } from './qr'
 import type { Account } from './types'
-import { WalletCard } from './WalletCard'
-import { useLedger } from './useLedger'
+import { autoLogo, LogoTile } from './BankPicker'
+import { Icon } from './icons'
+import { accountMeta } from './meta'
+import { cardStyle } from './WalletCard'
 
 export function QrViewer({ accounts, startId, onClose }: { accounts: Account[]; startId?: string; onClose: () => void }) {
-  const { balances } = useLedger()
   const { images, loading } = useQrImages(true)
   const list = accounts.filter((a) => images.has(a.id))
   const [index, setIndex] = useState(0)
@@ -50,13 +51,23 @@ export function QrViewer({ accounts, startId, onClose }: { accounts: Account[]; 
         }}
       >
         {list.map((a) => {
-          const bal = balances.find((b) => b.id === a.id)
+          // No balance here: this screen is shown to the person paying.
+          const c = cardStyle(a)
+          const logo = a.logo_url || autoLogo(a.name)
           return (
             <div key={a.id} className="qrv__page">
               <div className="qrv__paper">
                 <img src={images.get(a.id)} alt={`QR ${a.name}`} />
               </div>
-              <WalletCard account={{ ...a, balance: bal?.balance ?? 0 }} className="qrv__card" />
+              <div className="qrv__acc" style={{ background: `linear-gradient(135deg, ${c.c1}, ${c.c2})`, color: c.ink }}>
+                <span className="qrv__acc-logo">
+                  {logo ? <LogoTile src={logo} name={a.name} color={c.c2} size={34} /> : <Icon name={accountMeta(a.type).icon} size={18} />}
+                </span>
+                <span className="qrv__acc-text">
+                  <b>{a.name}</b>
+                  <small>{t('DuitNow QR · terima duit')}</small>
+                </span>
+              </div>
             </div>
           )
         })}
