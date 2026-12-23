@@ -126,6 +126,7 @@ async function notify(message: { title: string; body: string; url: string; tag: 
 }
 const DUPLICATE_WINDOW_MIN = 3
 const TNG_TWIN_WINDOW_MIN = 2
+const WALLET_TWIN_WINDOW_MIN = 5
 const TNG_APP = /\btng\b|touch\s*'?n\s*go/i
 function isGenericNote(note: string | null | undefined): boolean {
   const n = (note ?? '').trim()
@@ -335,6 +336,22 @@ export async function POST(request: Request): Promise<Response> {
         `&occurred_at=gte.${encodeURIComponent(minutesAgo(occurredAt, DUPLICATE_WINDOW_MIN))}&select=id`,
     )
     if (dupes.length) return await log('duplicate', 'Notification sama diterima dua kali', { parsed, transaction_id: dupes[0].id })
+
+    // 1-bis) One card payment, two sources: the Apple Pay automation and the bank's own alert (Maybank "SALE DEBIT …
+    //     LIDAH MANJA-CYBERJAYA"). Same account, same amount, a few minutes apart: keep the first, skip the other.
+    if (parsed.direction === 'expense') {
+      const since = encodeURIComponent(minutesAgo(occurredAt, WALLET_TWIN_WINDOW_MIN))
+      const other = isWallet ? `&raw=not.like.${encodeURIComponent('Apple Pay*')}` : `&raw=like.${encodeURIComponent('Apple Pay*')}`
+      const twin = await db<{ id: string }[]>(
+        `transactions?user_id=eq.${USER_ID}&account_id=eq.${account.id}&type=eq.expense&amount=eq.${parsed.amount}&source=eq.auto` +
+          `${other}&occurred_at=gte.${since}&select=id&limit=1`,
+      )
+      if (twin.length)
+        return await log('duplicate', isWallet ? 'Bank dah hantar notification untuk bayaran Apple Pay ni' : 'Bayaran ni dah direkod dari Apple Pay', {
+          parsed,
+          transaction_id: twin[0].id,
+        })
+    }
 
     // 1a) TNG sends two different alerts for one payment ("You have paid RM50.00 for Touch 'n Go Sdn. Bhd." and
     //     "Travel Pass: … My50 Pass"). A second TNG spend of the exact same amount within 2 minutes is the same
