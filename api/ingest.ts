@@ -573,14 +573,20 @@ export async function POST(request: Request): Promise<Response> {
     if (commitment) await markPaid(commitment, parsed.amount, occurredAt, tx.id).catch(() => {})
     const label = parsed.direction === 'income' ? 'Masuk' : 'Keluar'
     const [cat] = await db<{ name: string }[]>(`categories?user_id=eq.${USER_ID}&id=eq.${finalSub ?? finalCategory}&select=name`).catch(() => [])
+    // No shop name in the alert (AEON QR): ask for it; tapping opens the entry with the note ready.
+    const askName = !isWallet && !parsed.counterparty && !commitment && parsed.direction === 'expense'
     await notify({
-      title: `${parsed.direction === 'income' ? 'Received' : 'Spent'} ${rm(parsed.amount)} · ${account.name}`,
+      title: askName
+        ? `${note} ${rm(parsed.amount)} · kedai apa?`
+        : `${parsed.direction === 'income' ? 'Received' : 'Spent'} ${rm(parsed.amount)} · ${account.name}`,
       body: commitment
         ? `${commitment.name} ✓ ${commitment.kind === 'bill' ? 'marked paid' : 'instalment paid'}`
         : foreign
           ? `${foreign.currency} ${foreign.amount.toFixed(2)} ≈ ${rm(parsed.amount)} (estimate) · ${note || cat?.name || finalCategory} · tap to fix the amount`
-          : `${cat?.name ?? finalCategory}${note ? ` · ${note}` : ''}`,
-      url: '/tx',
+          : askName
+            ? 'Tekan untuk taip nama kedai'
+            : `${cat?.name ?? finalCategory}${note ? ` · ${note}` : ''}`,
+      url: askName ? `/tx?edit=${tx.id}` : '/tx',
       tag: `tx-${tx.id}`,
     })
     return await log('saved', `${label} RM${parsed.amount.toFixed(2)} · ${account.name} · ${finalCategory}${commitment ? ` · ${commitment.name} dibayar` : ''}`, {

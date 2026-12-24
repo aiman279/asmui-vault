@@ -8,6 +8,9 @@ import { byCategory, monthTotals } from '../stats'
 import { monthKeyNow, monthLabel, shiftMonth } from '../time'
 import { ErrorBanner, LedgerGate, money } from '../ui'
 import { useLedger } from '../useLedger'
+import { useEntry } from '../EntrySheet'
+import { rest } from '../../lib/sb'
+import type { Transaction } from '../types'
 import { t } from '../i18n'
 
 const MONTHS_FULL = [t('Januari'), t('Februari'), t('Mac'), t('April'), t('Mei'), t('Jun'), t('Julai'), t('Ogos'), t('September'), t('Oktober'), t('November'), t('Disember')]
@@ -27,6 +30,24 @@ function TransactionsInner() {
   const [sheet, setSheet] = useState(false)
   const [q, setQ] = useState('')
   const [searching, setSearching] = useState(false)
+
+  // From a push ("AEON QR · kedai apa?", ?edit=<id>): open that entry with the note ready to type.
+  const openEntry = useEntry()
+  useEffect(() => {
+    const id = params.get('edit')
+    if (!id) return
+    const next = new URLSearchParams(params)
+    next.delete('edit')
+    setParams(next, { replace: true })
+    const loaded = feed.find((i) => i.kind === 'tx' && i.tx.id === id)
+    if (loaded && loaded.kind === 'tx') {
+      openEntry({ mode: 'edit-tx', tx: loaded.tx, focusNote: true })
+      return
+    }
+    void rest<Transaction[]>(`transactions?id=eq.${encodeURIComponent(id)}&select=*`)
+      .then((rows) => rows[0] && openEntry({ mode: 'edit-tx', tx: { ...rows[0], amount: Number(rows[0].amount) }, focusNote: true }))
+      .catch(() => {})
+  }, [params, setParams, feed, openEntry])
 
   // Coming from an account card (?account=…): start with that account filtered.
   useEffect(() => {

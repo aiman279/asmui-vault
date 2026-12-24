@@ -12,7 +12,7 @@ import { money } from './ui'
 
 export type EntryTarget =
   | { mode: 'new'; kind?: TxType | 'transfer'; accountId?: string; category?: string; note?: string; scanFile?: File; tripId?: string }
-  | { mode: 'edit-tx'; tx: Transaction }
+  | { mode: 'edit-tx'; tx: Transaction; focusNote?: boolean }
   | { mode: 'edit-transfer'; transfer: Transfer }
 
 const EntryContext = createContext<(t: EntryTarget) => void>(() => {})
@@ -398,7 +398,13 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
 
         <label className="field">
           {t('Catatan')}
-          <input value={f.note} onChange={(e) => set('note', e.target.value)} placeholder={t('Nama penghantar / kedai')} />
+          <input
+            value={f.note}
+            onChange={(e) => set('note', e.target.value)}
+            placeholder={t('Nama penghantar / kedai')}
+            autoFocus={target.mode === 'edit-tx' && target.focusNote}
+            onFocus={(e) => target.mode === 'edit-tx' && target.focusNote && /\bQR$/.test(e.currentTarget.value) && e.currentTarget.select()}
+          />
         </label>
 
         <div className="grid2">
