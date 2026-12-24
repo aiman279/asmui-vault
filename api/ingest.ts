@@ -539,6 +539,8 @@ export async function POST(request: Request): Promise<Response> {
     // No shop name in the alert: say where it came from ("AEON QR", "TNG") rather than "Your payment is successful!".
     const fallback = () => {
       const short = account.name.replace(/\s+bank$/i, '').trim() || app
+      if (TNG_APP.test(app) && parsed.direction === 'expense' && /\breload/i.test(parsed.text)) return 'Reload kad TNG (tol)'
+      if (/\btoll?\b/i.test(parsed.text) && !/\bpass\b/i.test(parsed.text)) return 'Bayaran tol'
       if (title && !isGenericNote(title) && !/^(?:tng|touch|aeon|maybank|mae|cimb|grab|bolt)/i.test(title)) return title
       return viaQr || /aeon/i.test(app) ? `${short} QR` : short
     }
@@ -574,7 +576,8 @@ export async function POST(request: Request): Promise<Response> {
     const label = parsed.direction === 'income' ? 'Masuk' : 'Keluar'
     const [cat] = await db<{ name: string }[]>(`categories?user_id=eq.${USER_ID}&id=eq.${finalSub ?? finalCategory}&select=name`).catch(() => [])
     // No shop name in the alert (AEON QR): ask for it; tapping opens the entry with the note ready.
-    const askName = !isWallet && !parsed.counterparty && !commitment && parsed.direction === 'expense'
+    const askName =
+      !isWallet && !parsed.counterparty && !commitment && parsed.direction === 'expense' && (/\bQR$/.test(note) || note === account.name.replace(/\s+bank$/i, '').trim())
     await notify({
       title: askName
         ? `${note} ${rm(parsed.amount)} · kedai apa?`
