@@ -19,6 +19,7 @@ import {
   type Rule,
 } from './_lib/parse.js'
 import { sendPush } from './_lib/webpush.js'
+import { asLang, catIn, noteIn, type Lang } from './_lib/lang.js'
 
 const SUPABASE_URL = (process.env.SUPABASE_URL ?? '').replace(/\/$/, '')
 const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY ?? ''
@@ -108,15 +109,19 @@ async function markPaid(m: { kind: 'bill' | 'loan'; id: string }, amount: number
 }
 
 /** Push a short note about this entry to the user's devices. Never blocks the ingest for long or fails it. */
-async function notify(message: { title: string; body: string; url: string; tag: string }): Promise<void> {
+type PushMessage = { title: string; body: string; url: string; tag: string }
+async function notify(message: PushMessage | ((lang: Lang) => PushMessage)): Promise<void> {
   if (!VAPID.publicKey || !VAPID.privateKey) return
   const work = (async () => {
-    const subs = await db<{ id: string; endpoint: string; p256dh: string; auth: string }[]>(
-      `push_subscriptions?user_id=eq.${USER_ID}&select=id,endpoint,p256dh,auth`,
+    type Sub = { id: string; endpoint: string; p256dh: string; auth: string; lang?: string | null }
+    // lang arrives with migration 013; without it every device gets English.
+    const subs = await db<Sub[]>(`push_subscriptions?user_id=eq.${USER_ID}&select=id,endpoint,p256dh,auth,lang`).catch(() =>
+      db<Sub[]>(`push_subscriptions?user_id=eq.${USER_ID}&select=id,endpoint,p256dh,auth`),
     )
     await Promise.all(
       subs.map(async (s) => {
-        const status = await sendPush(s, message, VAPID).catch(() => 0)
+        const msg = typeof message === 'function' ? message(asLang(s.lang)) : message
+        const status = await sendPush(s, msg, VAPID).catch(() => 0)
         if (status === 404 || status === 410)
           await db(`push_subscriptions?id=eq.${s.id}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } }).catch(() => {})
       }),
@@ -315,7 +320,12 @@ export async function POST(request: Request): Promise<Response> {
 
     const account = matchAccount(app, accounts)
     const needsReview = (reason: string) =>
-      notify({ title: `Needs review · ${rm(parsed.amount!)}`, body: `${app}: ${body.slice(0, 120)}`, url: '/semak', tag: `rv-${Date.now()}` })
+      notify((lang) => ({
+        title: `${lang === 'ms' ? 'Perlu semak' : 'Needs review'} · ${rm(parsed.amount!)}`,
+        body: `${app}: ${body.slice(0, 120)}`,
+        url: '/semak',
+        tag: `rv-${Date.now()}-${reason}`,
+      }))
     if (!account) {
       await needsReview('account')
       return await log('review', `Akaun tak dikenali untuk app "${app}"`, { parsed })
@@ -578,19 +588,28 @@ export async function POST(request: Request): Promise<Response> {
     // No shop name in the alert (AEON QR): ask for it; tapping opens the entry with the note ready.
     const askName =
       !isWallet && !parsed.counterparty && !commitment && parsed.direction === 'expense' && (/\bQR$/.test(note) || note === account.name.replace(/\s+bank$/i, '').trim())
-    await notify({
-      title: askName
-        ? `${note} ${rm(parsed.amount)} · kedai apa?`
-        : `${parsed.direction === 'income' ? 'Received' : 'Spent'} ${rm(parsed.amount)} · ${account.name}`,
-      body: commitment
-        ? `${commitment.name} ✓ ${commitment.kind === 'bill' ? 'marked paid' : 'instalment paid'}`
-        : foreign
-          ? `${foreign.currency} ${foreign.amount.toFixed(2)} ≈ ${rm(parsed.amount)} (estimate) · ${note || cat?.name || finalCategory} · tap to fix the amount`
-          : askName
-            ? 'Tekan untuk taip nama kedai'
-            : `${cat?.name ?? finalCategory}${note ? ` · ${note}` : ''}`,
-      url: askName ? `/tx?edit=${tx.id}` : '/tx',
-      tag: `tx-${tx.id}`,
+    await notify((lang) => {
+      const ms = lang === 'ms'
+      const shown = noteIn(lang, note)
+      const catName = catIn(lang, finalSub ?? finalCategory, cat?.name)
+      return {
+        title: askName
+          ? `${shown} ${rm(parsed.amount!)} · ${ms ? 'kedai apa?' : 'which shop?'}`
+          : `${parsed.direction === 'income' ? (ms ? 'Masuk' : 'Received') : ms ? 'Keluar' : 'Spent'} ${rm(parsed.amount!)} · ${account.name}`,
+        body: commitment
+          ? `${commitment.name} ✓ ${commitment.kind === 'bill' ? (ms ? 'ditanda dah bayar' : 'marked paid') : ms ? 'ansuran dibayar' : 'instalment paid'}`
+          : foreign
+            ? ms
+              ? `${foreign.currency} ${foreign.amount.toFixed(2)} ≈ ${rm(parsed.amount!)} (anggaran) · ${shown || catName} · tekan untuk betulkan jumlah`
+              : `${foreign.currency} ${foreign.amount.toFixed(2)} ≈ ${rm(parsed.amount!)} (estimate) · ${shown || catName} · tap to fix the amount`
+            : askName
+              ? ms
+                ? 'Tekan untuk taip nama kedai'
+                : 'Tap to type the shop name'
+              : `${catName}${shown ? ` · ${shown}` : ''}`,
+        url: askName ? `/tx?edit=${tx.id}` : '/tx',
+        tag: `tx-${tx.id}`,
+      }
     })
     return await log('saved', `${label} RM${parsed.amount.toFixed(2)} · ${account.name} · ${finalCategory}${commitment ? ` · ${commitment.name} dibayar` : ''}`, {
       parsed,

@@ -7,6 +7,7 @@ import type { FeedItem } from './types'
 import { money } from './ui'
 import { useLedger } from './useLedger'
 import { t as tr } from './i18n'
+import { noteLabel } from './noteLabel'
 
 export function FeedRow({ item }: { item: FeedItem }) {
   const open = useEntry()
@@ -23,7 +24,7 @@ export function FeedRow({ item }: { item: FeedItem }) {
           </span>
           <span className="row__meta" style={{ display: 'block' }}>
             Transfer · {localParts(x.occurred_at).time}
-            {x.note ? ` · ${x.note}` : ''}
+            {x.note ? ` · ${noteLabel(x.note)}` : ''}
             <PendingTag state={x.pending} />
           </span>
         </span>
@@ -39,7 +40,7 @@ export function FeedRow({ item }: { item: FeedItem }) {
       <Badge name={catMeta(cat).icon} tone={catMeta(cat).tone} />
       <span className="row__main">
         <span className="row__title" style={{ display: 'block' }}>
-          {t.note || categoryName(cat)}
+          {noteLabel(t.note) || categoryName(cat)}
         </span>
         <span className="row__meta" style={{ display: 'block' }}>
           {categoryName(cat)} · {t.account_id ? accountName(t.account_id) : tr('Tiada akaun')} · {localParts(t.occurred_at).time}

@@ -12,6 +12,7 @@ import { nowParts } from '../time'
 import type { FeedItem, Transaction, Trip } from '../types'
 import { ErrorBanner, LedgerGate, money, Sheet, Top } from '../ui'
 import { useLedger } from '../useLedger'
+import { noteLabel } from '../noteLabel'
 
 const CURRENCIES = ['MYR', 'CNY', 'THB', 'IDR', 'SGD', 'JPY', 'KRW', 'VND', 'SAR', 'AED', 'TRY', 'USD', 'EUR', 'GBP', 'AUD']
 const DAY = 864e5
@@ -446,7 +447,7 @@ function AddToTripSheet({ trip, onClose }: { trip: Trip; onClose: () => void }) 
                 <Badge name={catMeta(cat).icon} tone={catMeta(cat).tone} />
                 <span className="row__main">
                   <span className="row__title" style={{ display: 'block' }}>
-                    {x.note || categoryName(cat)}
+                    {noteLabel(x.note) || categoryName(cat)}
                   </span>
                   <span className="row__meta" style={{ display: 'block' }}>
                     {fmtDate(localDate(x.occurred_at))} · {accountName(x.account_id)}

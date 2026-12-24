@@ -52,7 +52,7 @@ function BalanceCheckInner() {
           account_id: b.id,
           category_id: 'other',
           subcategory_id: null,
-          note: t('Pelarasan baki · semakan mingguan'),
+          note: 'Pelarasan baki · semakan mingguan',
           occurred_at: toIso(date, time),
           exclude_from_reports: true,
         })

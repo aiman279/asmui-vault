@@ -5,6 +5,7 @@
 //      VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY (optional VAPID_SUBJECT) for push.
 import { addDays, dueSoon } from './_lib/due.js'
 import { sendPush } from './_lib/webpush.js'
+import { asLang, type Lang } from './_lib/lang.js'
 
 const SUPABASE_URL = (process.env.SUPABASE_URL ?? '').replace(/\/$/, '')
 const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY ?? ''
@@ -45,18 +46,25 @@ const VAPID_PRIVATE = process.env.VAPID_PRIVATE_KEY ?? ''
 const VAPID_SUBJECT = process.env.VAPID_SUBJECT || 'mailto:sidecash@example.com'
 const REMIND_DAYS = 3
 
-function fmtDay(d: string, today: string): string {
-  if (d < today) return 'Lewat'
-  if (d === today) return 'Hari ni'
-  if (d === addDays(today, 1)) return 'Esok'
-  return new Date(`${d}T00:00:00Z`).toLocaleDateString('ms-MY', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+function fmtDay(d: string, today: string, lang: Lang): string {
+  const ms = lang === 'ms'
+  if (d < today) return ms ? 'Lewat' : 'Overdue'
+  if (d === today) return ms ? 'Hari ni' : 'Today'
+  if (d === addDays(today, 1)) return ms ? 'Esok' : 'Tomorrow'
+  return new Date(`${d}T00:00:00Z`).toLocaleDateString(ms ? 'ms-MY' : 'en-MY', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+}
+
+type Sub = { id: string; user_id: string; endpoint: string; p256dh: string; auth: string; lang?: string | null }
+/** Push subscriptions with each device's language (column from migration 013; English without it). */
+function loadSubs(): Promise<Sub[]> {
+  return db<Sub[]>('push_subscriptions?select=id,user_id,endpoint,p256dh,auth,lang')
+    .catch(() => db<Sub[]>('push_subscriptions?select=id,user_id,endpoint,p256dh,auth'))
+    .catch(() => [])
 }
 
 async function remind(today: string): Promise<{ users: number; sent: number; items: number }> {
   if (!VAPID_PUBLIC || !VAPID_PRIVATE) return { users: 0, sent: 0, items: 0 }
-  const subs = await db<{ id: string; user_id: string; endpoint: string; p256dh: string; auth: string }[]>(
-    'push_subscriptions?select=id,user_id,endpoint,p256dh,auth',
-  ).catch(() => [])
+  const subs = await loadSubs()
   const month = today.slice(0, 7)
   let sent = 0
   let items = 0
@@ -72,18 +80,18 @@ async function remind(today: string): Promise<{ users: number; sent: number; ite
     if (!due.length) continue
     items += due.length
     const total = due.reduce((s, d) => s + (d.amount ?? 0), 0)
-    const body = due
-      .map((d) => `${fmtDay(d.due, today)}: ${d.name}${d.amount != null ? ` RM${d.amount.toFixed(2)}` : ''}`)
-      .join(' · ')
-    const message = {
-      title: due.length === 1 ? `Bil due: ${due[0].name}` : `${due.length} bil due · RM${total.toFixed(2)}`,
-      body,
+    const messageFor = (lang: Lang) => ({
+      title:
+        lang === 'ms'
+          ? due.length === 1 ? `Bil due: ${due[0].name}` : `${due.length} bil due · RM${total.toFixed(2)}`
+          : due.length === 1 ? `Bill due: ${due[0].name}` : `${due.length} bills due · RM${total.toFixed(2)}`,
+      body: due.map((d) => `${fmtDay(d.due, today, lang)}: ${d.name}${d.amount != null ? ` RM${d.amount.toFixed(2)}` : ''}`).join(' · '),
       url: '/goals',
       tag: `due-${today}`,
-    }
+    })
     for (const s of subs.filter((x) => x.user_id === uid)) {
       try {
-        const status = await sendPush(s, message, { publicKey: VAPID_PUBLIC, privateKey: VAPID_PRIVATE, subject: VAPID_SUBJECT })
+        const status = await sendPush(s, messageFor(asLang(s.lang)), { publicKey: VAPID_PUBLIC, privateKey: VAPID_PRIVATE, subject: VAPID_SUBJECT })
         if (status === 404 || status === 410) await db(`push_subscriptions?id=eq.${s.id}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } })
         else if (status < 300) sent++
       } catch {
@@ -98,24 +106,23 @@ async function remind(today: string): Promise<{ users: number; sent: number; ite
 async function balanceCheck(today: string): Promise<{ sent: number } | { skipped: string }> {
   if (new Date(`${today}T00:00:00Z`).getUTCDay() !== 0) return { skipped: 'not Sunday' }
   if (!VAPID_PUBLIC || !VAPID_PRIVATE) return { skipped: 'no VAPID keys' }
-  const subs = await db<{ id: string; user_id: string; endpoint: string; p256dh: string; auth: string }[]>(
-    'push_subscriptions?select=id,user_id,endpoint,p256dh,auth',
-  ).catch(() => [])
+  const subs = await loadSubs()
   let sent = 0
   for (const uid of [...new Set(subs.map((s) => s.user_id))]) {
     const accs = await db<{ name: string; balance: number }[]>(
       `account_balances?user_id=eq.${uid}&archived=eq.false&in_total=eq.true&select=name,balance&order=sort.asc`,
     ).catch(() => [])
     if (!accs.length) continue
-    const message = {
-      title: 'Semak baki minggu ni',
-      body: `${accs.map((a) => `${a.name} RM${Number(a.balance).toFixed(2)}`).join(' · ')}. Sama dengan app bank?`,
+    const list = accs.map((a) => `${a.name} RM${Number(a.balance).toFixed(2)}`).join(' · ')
+    const messageFor = (lang: Lang) => ({
+      title: lang === 'ms' ? 'Semak baki minggu ni' : "This week's balance check",
+      body: lang === 'ms' ? `${list}. Sama dengan app bank?` : `${list}. Same as your bank apps?`,
       url: '/baki',
       tag: `bal-${today}`,
-    }
+    })
     for (const s of subs.filter((x) => x.user_id === uid)) {
       try {
-        const status = await sendPush(s, message, { publicKey: VAPID_PUBLIC, privateKey: VAPID_PRIVATE, subject: VAPID_SUBJECT })
+        const status = await sendPush(s, messageFor(asLang(s.lang)), { publicKey: VAPID_PUBLIC, privateKey: VAPID_PRIVATE, subject: VAPID_SUBJECT })
         if (status === 404 || status === 410) await db(`push_subscriptions?id=eq.${s.id}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } })
         else if (status < 300) sent++
       } catch {

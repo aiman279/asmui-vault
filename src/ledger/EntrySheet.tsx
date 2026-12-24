@@ -9,6 +9,7 @@ import { catLabel, t } from './i18n'
 import { scanReceipt, shrink, useAiAvailable, type ScanResult } from './scan'
 import { rest } from '../lib/sb'
 import { money } from './ui'
+import { noteLabel, noteToStore } from './noteLabel'
 
 export type EntryTarget =
   | { mode: 'new'; kind?: TxType | 'transfer'; accountId?: string; category?: string; note?: string; scanFile?: File; tripId?: string }
@@ -58,7 +59,7 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
         to: '',
         category: t.category_id,
         sub: t.subcategory_id ?? '',
-        note: t.note,
+        note: noteLabel(t.note),
         exclude: t.exclude_from_reports,
         pay: (t.payment_method ?? '') as PaymentMethod | '',
         trip: t.trip_id ?? '',
@@ -76,7 +77,7 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
         to: t.to_account_id,
         category: 'other',
         sub: '',
-        note: t.note,
+        note: noteLabel(t.note),
         exclude: false,
         pay: '' as PaymentMethod | '',
         trip: '',
@@ -182,7 +183,7 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
       if (isTransfer) {
         if (!f.account || !f.to || f.account === f.to) throw new Error(t('Pilih dua akaun berbeza'))
         await saveTransfer(
-          { from_account_id: f.account, to_account_id: f.to, amount, occurred_at, note: f.note.trim() },
+          { from_account_id: f.account, to_account_id: f.to, amount, occurred_at, note: noteToStore(f.note.trim(), target.mode === 'edit-transfer' ? target.transfer.note : null) },
           target.mode === 'edit-transfer' ? target.transfer.id : undefined,
         )
       } else {
@@ -193,7 +194,7 @@ function EntrySheet({ target, onClose }: { target: EntryTarget; onClose: () => v
             account_id: f.account || null,
             category_id: f.category,
             subcategory_id: f.sub || null,
-            note: f.note.trim(),
+            note: noteToStore(f.note.trim(), target.mode === 'edit-tx' ? target.tx.note : null),
             occurred_at,
             exclude_from_reports: f.exclude,
             payment_method: f.pay || (active.find((a) => a.id === f.account)?.type === 'cash' ? 'cash' : null),
@@ -517,7 +518,7 @@ function RefundPicker({ value, onPick }: { value: string; onPick: (tx: Transacti
       <div className="refund-chip">
         <Icon name="repeat" size={16} />
         <span style={{ flex: 1, minWidth: 0 }}>
-          {t('Refund untuk')} <b>{picked.note || categoryName(picked.category_id)}</b> · {money(picked.amount)}
+          {t('Refund untuk')} <b>{noteLabel(picked.note) || categoryName(picked.category_id)}</b> · {money(picked.amount)}
         </span>
         <button type="button" className="link" onClick={() => onPick(null)} aria-label={t('Buang')}>
           ✕
@@ -550,7 +551,7 @@ function RefundPicker({ value, onPick }: { value: string; onPick: (tx: Transacti
             >
               <span className="row__main">
                 <span className="row__title" style={{ display: 'block' }}>
-                  {x.note || categoryName(x.category_id)}
+                  {noteLabel(x.note) || categoryName(x.category_id)}
                 </span>
                 <span className="row__meta" style={{ display: 'block' }}>
                   {localParts(x.occurred_at).date} · {categoryName(x.subcategory_id ?? x.category_id)}

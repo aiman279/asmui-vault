@@ -1,14 +1,19 @@
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { useEntry } from '../ledger/EntrySheet'
 import { useLedger } from '../ledger/useLedger'
 import { t } from '../ledger/i18n'
 import { dayLabel, localParts } from '../ledger/time'
+import { syncPushLang } from '../ledger/push'
 
 export function Layout() {
   const { session, configured, reviewCount, offline, cachedAt, pendingCount, failedCount, refresh } = useLedger()
   const open = useEntry()
   const ready = configured && session
+  // Pushes follow the app's language: tell the server once signed in (language changes reload the app).
+  useEffect(() => {
+    if (ready) void syncPushLang()
+  }, [ready])
 
   return (
     <>

@@ -26,7 +26,7 @@ export function ReconcileSheet({ accountId, onClose }: { accountId: string; onCl
         account_id: accountId,
         category_id: 'other',
         subcategory_id: null,
-        note: t('Pelarasan baki'),
+        note: 'Pelarasan baki',
         occurred_at: toIso(date, time),
         exclude_from_reports: true,
       })
