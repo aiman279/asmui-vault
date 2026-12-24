@@ -439,6 +439,29 @@ const TOOLS = [
     },
   },
   {
+    name: 'get_saving_plans',
+    description: 'Monthly saving plans on the Goals page (e.g. ASB, Bank): each month with its target, what was saved (null = not ticked) and whether it is done, part, missed or upcoming.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'set_saving_months',
+    description:
+      'Add months to a saving plan or change their targets. Each entry: month YYYY-MM and target in RM; a month the plan already has gets the new target (its tick is kept). target 0 removes the month from the plan.',
+    inputSchema: {
+      type: 'object',
+      required: ['plan', 'months'],
+      properties: {
+        plan: { type: 'string', description: 'plan name or id' },
+        months: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 36,
+          items: { type: 'object', required: ['month', 'target'], properties: { month: { type: 'string', pattern: '^\\d{4}-\\d{2}$' }, target: { type: 'number', minimum: 0 } } },
+        },
+      },
+    },
+  },
+  {
     name: 'settle_iou',
     description: "Settle part or all of what is open with a person (oldest first). Pass account when money moved, so the balance stays right (kept out of reports).",
     inputSchema: {
@@ -850,6 +873,57 @@ async function callTool(name: string, a: Row): Promise<unknown> {
       await db('goal_entries', { method: 'POST', body: JSON.stringify({ user_id: USER_ID, goal_id: goal.id, amount, note: typeof a.note === 'string' ? a.note : '' }) })
       const entries = await db<{ amount: number }[]>(`goal_entries?select=amount&${uid()}&goal_id=eq.${goal.id}`)
       return { goal: goal.name, added: amount, saved_now: r2(entries.reduce((s2, e) => s2 + Number(e.amount), 0)), target: Number(goal.target) }
+    }
+
+    case 'get_saving_plans': {
+      const [plans, months] = await Promise.all([
+        db<Row[]>(`saving_plans?select=id,name,account_id&${uid()}&order=created_at.asc`),
+        db<Row[]>(`saving_months?select=plan_id,month,target,saved&${uid()}&order=month.asc`),
+      ])
+      const now = todayMY().slice(0, 7)
+      return plans.map((p) => {
+        const rows = months.filter((m) => m.plan_id === p.id)
+        return {
+          plan: p.name,
+          id: p.id,
+          months: rows.map((m) => {
+            const target = Number(m.target)
+            const saved = m.saved == null ? null : Number(m.saved)
+            const state = saved != null ? (saved >= target ? 'done' : 'part') : String(m.month) < now ? 'missed' : String(m.month) === now ? 'this_month' : 'upcoming'
+            return { month: m.month, target, saved, state }
+          }),
+          target_total: r2(rows.reduce((t, m) => t + Number(m.target), 0)),
+          saved_total: r2(rows.reduce((t, m) => t + Number(m.saved ?? 0), 0)),
+        }
+      })
+    }
+
+    case 'set_saving_months': {
+      const plans = await db<Row[]>(`saving_plans?select=id,name&${uid()}`)
+      const ref = String(a.plan ?? '').trim().toLowerCase()
+      const plan = plans.find((p) => p.id === a.plan) ?? plans.find((p) => String(p.name).toLowerCase() === ref)
+      if (!plan) throw new Error(`Saving plan not found. Plans: ${plans.map((p) => p.name).join(', ') || 'none'}`)
+      const list = Array.isArray(a.months) ? (a.months as Row[]) : []
+      if (!list.length) throw new Error('months is required')
+      const have = await db<Row[]>(`saving_months?select=id,month&plan_id=eq.${plan.id}`)
+      const out: Row[] = []
+      for (const x of list) {
+        const month = String(x.month ?? '')
+        const target = r2(Number(x.target))
+        if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || !Number.isFinite(target) || target < 0) throw new Error(`Bad entry: ${JSON.stringify(x)}`)
+        const row = have.find((h) => h.month === month)
+        if (target === 0) {
+          if (row) await db(`saving_months?id=eq.${row.id}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } })
+          out.push({ month, action: row ? 'removed' : 'not in plan' })
+        } else if (row) {
+          await db(`saving_months?id=eq.${row.id}`, { method: 'PATCH', body: JSON.stringify({ target }) })
+          out.push({ month, target, action: 'updated' })
+        } else {
+          await db('saving_months', { method: 'POST', body: JSON.stringify({ user_id: USER_ID, plan_id: plan.id, month, target }) })
+          out.push({ month, target, action: 'added' })
+        }
+      }
+      return { plan: plan.name, changes: out }
     }
 
     case 'add_iou':
