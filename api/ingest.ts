@@ -285,6 +285,9 @@ export async function POST(request: Request): Promise<Response> {
     // Adverts ("deposit RM200 and get 15% ROI") only invite you to do something, so they never have these words.
     const TX_RE =
       /\b(success(?:ful(?:ly)?)?|berjaya|received|diterima|paid|dibayar|spent|transferred|sent|credited|dikreditkan|debited|didebitkan|deducted|charged|refunded|reloaded|completed|performed a transaction|has been)\b/i
+    // A failed attempt moves no money ("Uh oh! Reload unsuccessful", "Transaction failed", "tidak berjaya").
+    const FAILED_RE = /\b(?:unsuccessful(?:ly)?|failed|failure|declined|rejected|ditolak|gagal|(?:tidak|tak) berjaya|could not be (?:processed|completed)|was not (?:successful|completed))\b/i
+    if (FAILED_RE.test(parsed.text)) return await log('skipped', 'Transaksi gagal, tiada duit bergerak', { parsed })
     if (PROMO_RE.test(parsed.text) && !TX_RE.test(parsed.text)) return await log('skipped', 'Promosi, bukan transaksi', { parsed })
     if (!isWallet && !TX_RE.test(parsed.text)) return await log('skipped', 'Bukan transaksi (iklan / tiada tanda transaksi selesai)', { parsed })
     // TNG GO+ cash-in / cash-out moves money inside TNG (eWallet <-> GO+): not spending or income.
