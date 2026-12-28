@@ -881,7 +881,7 @@ async function callTool(name: string, a: Row): Promise<unknown> {
         db<Row[]>(`saving_months?select=plan_id,month,target,saved&${uid()}&order=month.asc`),
       ])
       const now = todayMY().slice(0, 7)
-      return plans.map((p) => {
+      return { plans: plans.map((p) => {
         const rows = months.filter((m) => m.plan_id === p.id)
         return {
           plan: p.name,
@@ -895,7 +895,7 @@ async function callTool(name: string, a: Row): Promise<unknown> {
           target_total: r2(rows.reduce((t, m) => t + Number(m.target), 0)),
           saved_total: r2(rows.reduce((t, m) => t + Number(m.saved ?? 0), 0)),
         }
-      })
+      }) }
     }
 
     case 'set_saving_months': {
@@ -1036,7 +1036,9 @@ async function handle(msg: RpcRequest): Promise<unknown | null> {
         const args = (msg.params?.arguments ?? {}) as Row
         try {
           const out = await callTool(name, args)
-          return rpcResult(msg.id, { content: [{ type: 'text', text: JSON.stringify(out) }], structuredContent: out })
+          // structuredContent must be an object: wrap lists (get_saving_plans returned one and clients rejected it).
+          const structured = Array.isArray(out) ? { items: out } : out
+          return rpcResult(msg.id, { content: [{ type: 'text', text: JSON.stringify(structured) }], structuredContent: structured })
         } catch (e) {
           return rpcResult(msg.id, { content: [{ type: 'text', text: (e as Error).message }], isError: true })
         }
