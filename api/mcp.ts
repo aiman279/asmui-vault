@@ -386,6 +386,39 @@ const TOOLS = [
     },
   },
   {
+    name: 'add_bill',
+    description: 'Add a bill or subscription to the Goals page so each month shows whether it is paid. Moves no money; use pay_bill (already_recorded true) to tick a month already paid.',
+    inputSchema: {
+      type: 'object',
+      required: ['name', 'due_day'],
+      properties: {
+        name: { type: 'string' },
+        kind: { type: 'string', enum: ['bill', 'subscription'] },
+        amount: { type: ['number', 'null'], description: 'monthly amount; null = varies' },
+        due_day: { type: 'integer', minimum: 1, maximum: 31 },
+        account: { type: 'string' },
+        category: { type: 'string', description: 'category id (default bills / subscription)' },
+      },
+    },
+  },
+  {
+    name: 'update_loan',
+    description: 'Change a loan / BNPL on the Goals page: monthly payment, due day, first due date, tenure (months), paid count, or close it. Moves no money.',
+    inputSchema: {
+      type: 'object',
+      required: ['loan'],
+      properties: {
+        loan: { type: 'string', description: 'loan name or id' },
+        monthly_payment: { type: 'number', minimum: 0 },
+        due_day: { type: 'integer', minimum: 1, maximum: 31 },
+        first_due: S.date,
+        tenure_months: { type: ['integer', 'null'], minimum: 1 },
+        paid_count: { type: 'integer', minimum: 0 },
+        closed: { type: 'boolean' },
+      },
+    },
+  },
+  {
     name: 'pay_bill',
     description: 'Pay a bill or subscription from the Goals page: records the expense from an account and marks the bill paid for that month. Get the bill name from get_goals.',
     inputSchema: {
@@ -644,6 +677,12 @@ async function callTool(name: string, a: Row): Promise<unknown> {
       if (typeof a.refund_of === 'string') patch.refund_of = a.refund_of || null
       if (!Object.keys(patch).length) throw new Error('Nothing to change')
       const [row] = await db<Row[]>(`transactions?${uid()}&id=eq.${enc(a.id)}`, { method: 'PATCH', body: JSON.stringify(patch) })
+      // Moved to another month (an instalment paid early, dated for the month it covers): the linked payment follows.
+      if (patch.occurred_at !== undefined) {
+        const month = myDateTime(String(row.occurred_at)).date.slice(0, 7)
+        for (const table of ['bill_payments', 'loan_payments'])
+          await db(`${table}?${uid()}&transaction_id=eq.${enc(a.id)}`, { method: 'PATCH', body: JSON.stringify({ month }) }).catch(() => null)
+      }
       // A bill payment linked to this entry keeps the same amount (Goals shows it as "paid").
       if (patch.amount !== undefined && Number(patch.amount) !== Number(cur.amount)) {
         const linked = await db<Row[]>(`bill_payments?${uid()}&transaction_id=eq.${enc(a.id)}`, { method: 'PATCH', body: JSON.stringify({ amount: patch.amount }) }).catch(() => [] as Row[])
@@ -778,6 +817,49 @@ async function callTool(name: string, a: Row): Promise<unknown> {
         body: JSON.stringify({ user_id: USER_ID, type: diff > 0 ? 'income' : 'expense', amount: Math.abs(diff), account_id: acc.id, category_id: 'other', note: 'Pelarasan baki', occurred_at: new Date().toISOString(), exclude_from_reports: true, source: 'ai' }),
       })
       return { account: acc.name, before, after: actual, adjusted: diff }
+    }
+
+    case 'add_bill': {
+      const name = String(a.name ?? '').trim()
+      if (!name) throw new Error('name is required')
+      const existing = await db<Row[]>(`bills?select=id,name&${uid()}`)
+      if (existing.some((x) => String(x.name).toLowerCase() === name.toLowerCase())) throw new Error(`${name} is already a bill. Use update_bill.`)
+      const kind = a.kind === 'subscription' ? 'subscription' : 'bill'
+      const row: Row = {
+        user_id: USER_ID,
+        name,
+        kind,
+        amount: typeof a.amount === 'number' ? r2(a.amount) : null,
+        due_day: Number(a.due_day),
+        category_id: a.category ? (await resolveCategory(String(a.category), undefined)).category_id : kind === 'subscription' ? 'subscription' : 'bills',
+      }
+      if (a.account) row.account_id = (await resolveAccount(a.account)).id
+      const [bill] = await db<Row[]>('bills', { method: 'POST', body: JSON.stringify(row) })
+      return { added: bill.name, kind: bill.kind, amount: bill.amount == null ? null : Number(bill.amount), due_day: bill.due_day }
+    }
+
+    case 'update_loan': {
+      const ref = String(a.loan ?? '').trim().toLowerCase()
+      const list = await db<Row[]>(`loans?select=*&${uid()}`)
+      const loan = list.find((x) => x.id === a.loan) ?? list.find((x) => String(x.name).toLowerCase() === ref) ?? list.find((x) => String(x.name).toLowerCase().includes(ref))
+      if (!loan) throw new Error(`Loan not found. Loans: ${list.map((x) => x.name).join(', ')}`)
+      const patch: Row = {}
+      if (typeof a.monthly_payment === 'number') patch.monthly_payment = r2(a.monthly_payment)
+      if (Number.isInteger(a.due_day)) patch.due_day = a.due_day
+      if (typeof a.first_due === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(a.first_due)) patch.first_due = a.first_due
+      if (a.tenure_months === null || Number.isInteger(a.tenure_months)) patch.tenure_months = a.tenure_months
+      if (Number.isInteger(a.paid_count)) patch.paid_count = a.paid_count
+      if (typeof a.closed === 'boolean') patch.closed = a.closed
+      if (!Object.keys(patch).length) throw new Error('Nothing to change')
+      const [row] = await db<Row[]>(`loans?id=eq.${loan.id}`, { method: 'PATCH', body: JSON.stringify(patch) })
+      return {
+        updated: row.name,
+        monthly_payment: Number(row.monthly_payment),
+        due_day: row.due_day,
+        first_due: row.first_due,
+        tenure_months: row.tenure_months,
+        paid_count: row.paid_count,
+      }
     }
 
     case 'update_bill': {

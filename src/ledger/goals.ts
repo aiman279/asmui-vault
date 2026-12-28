@@ -162,7 +162,7 @@ export function loanOwed(l: Loan): number {
 export function loanLeft(l: Loan): number | null {
   return l.tenure_months != null ? Math.max(0, l.tenure_months - l.paid_count) : null
 }
-function addMonths(date: string, n: number): string {
+export function addMonths(date: string, n: number): string {
   const [y, m, d] = date.split('-').map(Number)
   const last = new Date(Date.UTC(y, m - 1 + n + 1, 0)).getUTCDate()
   return new Date(Date.UTC(y, m - 1 + n, Math.min(d, last))).toISOString().slice(0, 10)
@@ -181,6 +181,15 @@ export function loanNextDue(l: Loan, paidThisMonth: boolean): string | null {
   const due = dueThisCycle(l.due_day)
   return paidThisMonth ? addMonths(due, 1) : due
 }
+/** Instalments of a fixed-tenure loan around now: paid (counted), overdue (due date passed, not paid) or upcoming. */
+export function loanSchedule(l: Loan, today = nowParts().date): { due: string; state: 'paid' | 'overdue' | 'upcoming' }[] | null {
+  if (l.tenure_months == null || !l.first_due) return null
+  return Array.from({ length: l.tenure_months }, (_, i) => {
+    const due = addMonths(l.first_due!, i)
+    return { due, state: i < l.paid_count ? 'paid' : due < today ? 'overdue' : 'upcoming' }
+  })
+}
+
 export function billDue(b: Bill): string {
   if (b.cycle === 'yearly' && b.due_month) {
     const y = Number(monthKeyNow().slice(0, 4))

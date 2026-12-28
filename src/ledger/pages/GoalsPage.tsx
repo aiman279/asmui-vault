@@ -15,6 +15,7 @@ import {
   loanLeft,
   loanNextDue,
   loanOwed,
+  loanSchedule,
   monthsBetween,
   savingState,
   useGoals,
@@ -271,6 +272,7 @@ function GoalsInner() {
                     {left != null ? t('{a} daripada {b} dibayar', { a: l.paid_count, b: l.tenure_months ?? 0 }) : t('Baki berjalan')}
                     {next ? ` · ${t('due {d}', { d: fmtDay(next) })}` : ''}
                   </span>
+                  <LoanMonths loan={l} />
                 </span>
                 <span className="row__right" style={{ textAlign: 'right' }}>
                   <b>{money(loanOwed(l))}</b>
@@ -386,6 +388,30 @@ function PersonRow({ name, note, amount, sub, color, onClick }: { name: string; 
         </span>
       </span>
     </button>
+  )
+}
+
+const MONTH_SHORT = ['Jan', 'Feb', 'Mac', 'Apr', 'Mei', 'Jun', 'Jul', 'Ogo', 'Sep', 'Okt', 'Nov', 'Dis']
+
+/** Month-by-month ticks for a fixed-tenure loan: what's paid, what's overdue, what's next. */
+function LoanMonths({ loan }: { loan: Loan }) {
+  const all = loanSchedule(loan)
+  if (!all?.length) return null
+  const overdue = all.filter((x) => x.state === 'overdue').length
+  const firstOpen = all.findIndex((x) => x.state !== 'paid')
+  const at = firstOpen === -1 ? all.length : firstOpen
+  const from = Math.max(0, Math.min(at - 3, all.length - 6))
+  const shown = all.slice(from, from + 6)
+  return (
+    <span className="loan-months" style={{ display: 'flex' }}>
+      {shown.map((x) => (
+        <span key={x.due} className={`loan-months__m is-${x.state}`} title={x.due}>
+          <i aria-hidden="true">{x.state === 'paid' ? '✓' : x.state === 'overdue' ? '!' : ''}</i>
+          {t(MONTH_SHORT[Number(x.due.slice(5, 7)) - 1])}
+        </span>
+      ))}
+      {overdue ? <span className="loan-months__late">{t('{n} bulan tertunggak', { n: overdue })}</span> : null}
+    </span>
   )
 }
 

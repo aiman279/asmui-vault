@@ -109,6 +109,8 @@ const EN: Record<string, string> = {
   Bersih: 'Net',
   'Tiada rekod untuk tapisan ni.': 'No entries for this filter.',
   'Tiada rekod.': 'No entries.',
+  // loan months
+  "{n} bulan tertunggak": "{n} months overdue",
   // balance check
   "Semak baki": "Check balances",
   "Banding baki Sidecash dengan app bank": "Compare Sidecash balances with your bank apps",
