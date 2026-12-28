@@ -480,8 +480,11 @@ const TOOLS = [
 async function monthIncomeSpending(): Promise<Map<string, { income: number; spending: number }>> {
   const now = todayMY()
   const from = dayStart(`${now.slice(0, 7)}-01`)
+  const [y, mo] = now.slice(0, 7).split('-').map(Number)
+  const to = dayStart(mo === 12 ? `${y + 1}-01-01` : `${y}-${String(mo + 1).padStart(2, '0')}-01`)
+  // Upper bound too: an entry dated next month (an instalment paid early) is next month's.
   const rows = await db<{ account_id: string | null; type: string; amount: number; exclude_from_reports: boolean }[]>(
-    `transactions?select=account_id,type,amount,exclude_from_reports&${uid()}&occurred_at=gte.${enc(from)}`,
+    `transactions?select=account_id,type,amount,exclude_from_reports&${uid()}&occurred_at=gte.${enc(from)}&occurred_at=lt.${enc(to)}`,
   )
   const m = new Map<string, { income: number; spending: number }>()
   for (const r of rows) {
