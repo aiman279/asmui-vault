@@ -966,11 +966,16 @@ async function callTool(name: string, a: Row): Promise<unknown> {
         db<Row[]>(`saving_months?select=plan_id,month,target,saved&${uid()}&order=month.asc`),
       ])
       const now = todayMY().slice(0, 7)
+      const acc = await accounts()
       return { plans: plans.map((p) => {
         const rows = months.filter((m) => m.plan_id === p.id)
+        const a0 = acc.find((x) => x.id === p.account_id)
         return {
           plan: p.name,
           id: p.id,
+          account: a0?.name ?? null,
+          // Ticks itself from transfers into its account when that account is kept out of the total (myASNB, a savings pot).
+          auto_tick: Boolean(a0 && a0.in_total === false),
           months: rows.map((m) => {
             const target = Number(m.target)
             const saved = m.saved == null ? null : Number(m.saved)
