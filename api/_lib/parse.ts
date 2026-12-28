@@ -83,7 +83,13 @@ export function parseAlert(title: string, body: string): ParsedAlert {
   let counterparty: string | null = null
   // Bank boilerplate ("Call the no at the back of your card…") is not a merchant.
   const cpText = text.replace(/\bSdn\.\s*Bhd\.?/gi, 'Sdn Bhd').replace(/[^.!]*\b(call|hubungi|if you need assistance|if this wasn't you)\b[^.!]*[.!]?/gi, ' ')
-  for (const r of order) {
+  // TNG: "You've received money! AYRA AQEELA BINTI ARIZAL has transferred RM 14.00 to you."
+  const sender = direction === 'income' ? cpText.match(/(?:^|[!.?]\s+)([^!.?]{2,80}?)\s+(?:has transferred|telah memindahkan)\s+RM/i) : null
+  if (sender) {
+    const name = cleanName(sender[1])
+    if (name && !/^(you|anda)\b/i.test(name) && !GENERIC_NAME.test(name)) counterparty = name
+  }
+  for (const r of counterparty ? [] : order) {
     const hit = cpText.match(r)
     if (!hit) continue
     const name = cleanName(hit[1])
