@@ -284,7 +284,7 @@ export async function POST(request: Request): Promise<Response> {
     // A real bank alert reports something that already happened ("paid", "received", "successful", "charged").
     // Adverts ("deposit RM200 and get 15% ROI") only invite you to do something, so they never have these words.
     const TX_RE =
-      /\b(success(?:ful(?:ly)?)?|berjaya|received|diterima|paid|dibayar|spent|transferred|sent|credited|dikreditkan|debited|didebitkan|deducted|charged|refunded|reloaded|completed|performed a transaction|has been)\b/i
+      /\b(success(?:ful(?:ly)?)?|berjaya|received|diterima|paid|dibayar|spent|transferred|sent|credited|dikreditkan|debited|didebitkan|deducted|charged|refunded|reloaded|completed|performed a transaction|has been|duitnow to (?:acct|account|mobile|mykad|proxy|id))\b/i
     // A failed attempt moves no money ("Uh oh! Reload unsuccessful", "Transaction failed", "tidak berjaya").
     const FAILED_RE = /\b(?:unsuccessful(?:ly)?|failed|failure|declined|rejected|ditolak|gagal|(?:tidak|tak) berjaya|could not be (?:processed|completed)|was not (?:successful|completed))\b/i
     if (FAILED_RE.test(parsed.text)) return await log('skipped', 'Transaksi gagal, tiada duit bergerak', { parsed })

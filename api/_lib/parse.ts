@@ -39,7 +39,7 @@ const AMOUNT_RE =
 const INCOME_RE =
   /\b(received|receive|you got|credited|dikreditkan|terima|diterima|masuk ke akaun|incoming|deposit(?:ed)?|refund(?:ed)?|cash ?back|sent you|transferred you|duitnow received|money in|(?:in)?to your e-?wallet)\b/i
 const EXPENSE_RE =
-  /\b(paid|pay(?:ment)?|spent|spend|debited|didebitkan|deducted|purchase[ds]?|bayar(?:an)?|dibayar|belanja|sent|transfer(?:red)? to|you have transferred|successfully transferred|transferred\s+rm|withdraw(?:al|n)?|pengeluaran|charged|sale debit|reload(?:ed)?|top ?up|duitnow qr for|qr payment|scan & pay)\b/i
+  /\b(paid|pay(?:ment)?|spent|spend|debited|didebitkan|deducted|purchase[ds]?|bayar(?:an)?|dibayar|belanja|sent|transfer(?:red)? to|you have transferred|successfully transferred|transferred\s+rm|withdraw(?:al|n)?|pengeluaran|charged|sale debit|reload(?:ed)?|top ?up|duitnow qr for|duitnow to (?:acct|account|mobile|mykad|proxy|id)|qr payment|scan & pay)\b/i
 
 export function normalizeAmount(raw: unknown): number | null {
   if (typeof raw === 'number') return Number.isFinite(raw) && raw > 0 ? round2(raw) : null
@@ -78,7 +78,7 @@ export function parseAlert(title: string, body: string): ParsedAlert {
   const re = (words: string) => new RegExp(String.raw`\b(?:${words})\s+(.+?)${stop}`, 'i')
   const order =
     direction === 'expense'
-      ? [re('at|di'), re(String.raw`(?:paid|dibayar|bayar|payment of|pembayaran(?: sebanyak)?)\s+RM\s?[\d.,]+\s+(?:for|untuk)`), re('to|kepada|ke'), re('from|daripada|dari')]
+      ? [re('at|di'), re(String.raw`(?:duitnow to \w+)\s+RM\s?[\d.,]+\s+to`), re(String.raw`(?:paid|dibayar|bayar|payment of|pembayaran(?: sebanyak)?)\s+RM\s?[\d.,]+\s+(?:for|untuk)`), re('to|kepada|ke'), re('from|daripada|dari')]
       : [re('from|daripada|dari'), re('to|kepada|ke'), re('at|di')]
   let counterparty: string | null = null
   // Bank boilerplate ("Call the no at the back of your card…") is not a merchant.
@@ -92,8 +92,9 @@ export function parseAlert(title: string, body: string): ParsedAlert {
   for (const r of counterparty ? [] : order) {
     const hit = cpText.match(r)
     if (!hit) continue
-    const name = cleanName(hit[1])
-    if (name && !/^(your|akaun anda|you|anda)\b/i.test(name) && !GENERIC_NAME.test(name)) {
+    // CIMB writes "to AZIZAH BINTI MAM/Maybank": the part after "/" is the receiving bank.
+    const name = cleanName(hit[1].replace(/\s*\/\s*[A-Za-z][\w &.-]{1,30}$/, ''))
+    if (name && !/^(your|akaun anda|you|anda|acct|account)\b/i.test(name) && !GENERIC_NAME.test(name)) {
       counterparty = name
       break
     }
