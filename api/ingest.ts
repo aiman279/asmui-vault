@@ -386,6 +386,18 @@ export async function POST(request: Request): Promise<Response> {
       }
     }
 
+    // 1-ter) This side of a move between own accounts is already a transfer (AEON sends a second alert,
+    //     "AEON QR", after the move was matched from the TNG / CIMB side). Same account, same amount,
+    //     a few minutes apart: don't add it again as spending or income.
+    {
+      const side = parsed.direction === 'expense' ? 'from_account_id' : 'to_account_id'
+      const moved = await db<{ id: string }[]>(
+        `transfers?user_id=eq.${USER_ID}&${side}=eq.${account.id}&amount=eq.${parsed.amount}&source=eq.auto` +
+          `&occurred_at=gte.${encodeURIComponent(minutesAgo(occurredAt, WALLET_TWIN_WINDOW_MIN))}&select=id&limit=1`,
+      )
+      if (moved.length) return await log('duplicate', 'Dah direkod sebagai transfer antara akaun sendiri', { parsed, transfer_id: moved[0].id })
+    }
+
     // 1b) Money put into ASNB (ASB): ASNB has no alerts here, so the bank's own alert is the only sign of it.
     //     Record it as a transfer into that account, which also ticks the month's saving plan.
     if (parsed.direction === 'expense' && ASNB_TEXT.test(`${parsed.counterparty ?? ''} ${parsed.text}`)) {
@@ -424,18 +436,28 @@ export async function POST(request: Request): Promise<Response> {
       let other = candidates.find(
         (c) => selfHere || (OWNER_NAMES.length > 0 && mentionsOwner(`${c.counterparty ?? ''} ${c.raw ?? ''}`, OWNER_NAMES)),
       )
+      // Several candidates on the same account are one bank sending two alerts for the same move:
+      // count them as one, and remove the extra copies once the transfer is made.
+      let extras: string[] = []
+      const single = (list: typeof candidates) => (list.length > 0 && list.every((c) => c.account_id === list[0].account_id) ? list : null)
       // b) No name: exactly one opposite entry within 5 minutes, and either side reads like a transfer.
       if (!other) {
         const quickFrom = new Date(minutesAgo(occurredAt, QUICK_MATCH_WINDOW_MIN)).getTime()
-        const close = candidates.filter((c) => new Date(c.occurred_at).getTime() >= quickFrom)
-        if (close.length === 1 && (TRANSFER_HINT.test(parsed.text) || TRANSFER_HINT.test(close[0].raw ?? ''))) other = close[0]
+        const close = single(candidates.filter((c) => new Date(c.occurred_at).getTime() >= quickFrom))
+        if (close && (TRANSFER_HINT.test(parsed.text) || close.some((c) => TRANSFER_HINT.test(c.raw ?? '')))) {
+          other = close[0]
+          extras = close.slice(1).map((c) => c.id)
+        }
       }
       // b2) No name and no transfer words, but the exact amount came out of one own account and into
       //     another within 2 minutes, and nothing else fits.
       if (!other) {
         const tightFrom = new Date(minutesAgo(occurredAt, TIGHT_MATCH_WINDOW_MIN)).getTime()
-        const tight = candidates.filter((c) => new Date(c.occurred_at).getTime() >= tightFrom)
-        if (tight.length === 1) other = tight[0]
+        const tight = single(candidates.filter((c) => new Date(c.occurred_at).getTime() >= tightFrom))
+        if (tight) {
+          other = tight[0]
+          extras = tight.slice(1).map((c) => c.id)
+        }
       }
       if (other) {
         const from = parsed.direction === 'income' ? other.account_id : account.id
@@ -458,6 +480,14 @@ export async function POST(request: Request): Promise<Response> {
           headers: { Prefer: 'return=minimal' },
         })
         await db(`transactions?id=eq.${other.id}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } })
+        for (const id of extras) {
+          await db(`ingest_log?transaction_id=eq.${id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ status: 'duplicate', transfer_id: transfer.id, reason: 'Notification berganda untuk transfer yang sama' }),
+            headers: { Prefer: 'return=minimal' },
+          }).catch(() => {})
+          await db(`transactions?id=eq.${id}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } }).catch(() => {})
+        }
         const name = (id: string) => accounts.find((a) => a.id === id)?.name ?? '?'
         await notify({ title: `Transfer ${rm(parsed.amount)}`, body: `${name(from)} → ${name(to)}`, url: '/tx', tag: `tr-${transfer.id}` })
         return await log('transfer', `Transfer RM${parsed.amount.toFixed(2)} dipadankan`, { parsed, transfer_id: transfer.id })
