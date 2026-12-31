@@ -133,6 +133,8 @@ const DUPLICATE_WINDOW_MIN = 3
 const TNG_TWIN_WINDOW_MIN = 2
 const WALLET_TWIN_WINDOW_MIN = 5
 const TNG_APP = /\btng\b|touch\s*'?n\s*go/i
+const AEON_APP = /aeon/i
+const AEON_TWIN_WINDOW_MIN = 2
 function isGenericNote(note: string | null | undefined): boolean {
   const n = (note ?? '').trim()
   return !n || GENERIC_NAME.test(n) || /^(payment|your payment is successful!?)$/i.test(n)
@@ -396,6 +398,16 @@ export async function POST(request: Request): Promise<Response> {
           `&occurred_at=gte.${encodeURIComponent(minutesAgo(occurredAt, WALLET_TWIN_WINDOW_MIN))}&select=id&limit=1`,
       )
       if (moved.length) return await log('duplicate', 'Dah direkod sebagai transfer antara akaun sendiri', { parsed, transfer_id: moved[0].id })
+    }
+
+    // 1-quater) AEON sometimes fires two alerts for one QR payment (different wording, same minute): a second AEON
+    //     spend of the exact same amount within 2 minutes is the same payment.
+    if (parsed.direction === 'expense' && AEON_APP.test(app)) {
+      const twin = await db<{ id: string }[]>(
+        `transactions?user_id=eq.${USER_ID}&account_id=eq.${account.id}&type=eq.expense&amount=eq.${parsed.amount}&source=eq.auto` +
+          `&occurred_at=gte.${encodeURIComponent(minutesAgo(occurredAt, AEON_TWIN_WINDOW_MIN))}&select=id&limit=1`,
+      )
+      if (twin.length) return await log('duplicate', 'AEON hantar dua notification untuk satu bayaran', { parsed, transaction_id: twin[0].id })
     }
 
     // 1b) Money put into ASNB (ASB): ASNB has no alerts here, so the bank's own alert is the only sign of it.
