@@ -627,6 +627,21 @@ export async function POST(request: Request): Promise<Response> {
                 : null,
       }),
     })
+    // Two copies of the same alert can arrive a fraction of a second apart (AEON does this), so both pass the
+    // duplicate checks above before either is saved. Now that this one is saved, look again: if an earlier copy
+    // (same account, type and amount, same wording or AEON, within 2 minutes) exists, this one is the extra.
+    {
+      const sameText = `raw=eq.${encodeURIComponent(parsed.text)}`
+      const twins = await db<{ id: string }[]>(
+        `transactions?user_id=eq.${USER_ID}&account_id=eq.${account.id}&type=eq.${parsed.direction}&amount=eq.${parsed.amount}&source=eq.auto` +
+          (AEON_APP.test(app) && parsed.direction === 'expense' ? '' : `&${sameText}`) +
+          `&occurred_at=gte.${encodeURIComponent(minutesAgo(occurredAt, AEON_TWIN_WINDOW_MIN))}&order=created_at.asc,id.asc&select=id&limit=2`,
+      ).catch(() => [] as { id: string }[])
+      if (twins.length > 1 && twins[0].id !== tx.id) {
+        await db(`transactions?id=eq.${tx.id}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } }).catch(() => {})
+        return await log('duplicate', 'Notification sama sampai serentak (disimpan sekali)', { parsed, transaction_id: twins[0].id })
+      }
+    }
     if (commitment) await markPaid(commitment, parsed.amount, occurredAt, tx.id).catch(() => {})
     const label = parsed.direction === 'income' ? 'Masuk' : 'Keluar'
     const [cat] = await db<{ name: string }[]>(`categories?user_id=eq.${USER_ID}&id=eq.${finalSub ?? finalCategory}&select=name`).catch(() => [])
