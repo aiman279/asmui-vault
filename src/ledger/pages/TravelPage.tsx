@@ -161,6 +161,12 @@ function TripInner() {
   }, [id, transactions, loadTripTransactions])
 
   const sum = useMemo(() => tripTotals(txs ?? []), [txs])
+  // A refund (income with refund_of) takes its amount off the booking it refunds, so bars and categories show what it really cost.
+  const refunds = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const x of txs ?? []) if (x.type === 'income' && x.refund_of && !x.exclude_from_reports) m.set(x.refund_of, (m.get(x.refund_of) ?? 0) + x.amount)
+    return m
+  }, [txs])
 
   // Day bars: days before the trip that had spending (bookings), then every trip day.
   const dayRows = useMemo(() => {
@@ -168,8 +174,10 @@ function TripInner() {
     const map = new Map<string, number>()
     for (const x of txs ?? []) {
       if (x.type !== 'expense' || x.exclude_from_reports) continue
+      const v = x.amount - (refunds.get(x.id) ?? 0)
+      if (v <= 0) continue
       const d = localDate(x.occurred_at)
-      map.set(d, (map.get(d) ?? 0) + x.amount)
+      map.set(d, (map.get(d) ?? 0) + v)
     }
     const before = [...map.entries()]
       .filter(([d]) => d < trip.start_date)
@@ -184,18 +192,23 @@ function TripInner() {
       .sort((a, b) => a[0].localeCompare(b[0]))
       .map(([d, v]) => ({ d, v: round2(v) }))
     return [...before, ...during, ...after]
-  }, [txs, trip])
+  }, [txs, trip, refunds])
   const maxDay = Math.max(1, ...dayRows.map((r) => r.v))
 
   const cats = useMemo(() => {
     const map = new Map<string, number>()
     for (const x of txs ?? []) {
       if (x.type !== 'expense' || x.exclude_from_reports) continue
+      const v = x.amount - (refunds.get(x.id) ?? 0)
+      if (v <= 0) continue
       const key = x.subcategory_id ?? x.category_id
-      map.set(key, (map.get(key) ?? 0) + x.amount)
+      map.set(key, (map.get(key) ?? 0) + v)
     }
-    return [...map.entries()].map(([cid, v]) => ({ id: cid, v: round2(v) })).sort((a, b) => b.v - a.v)
-  }, [txs])
+    return [...map.entries()].map(([cid, v]) => ({ id: cid, v: round2(v) })).filter((c) => c.v > 0).sort((a, b) => b.v - a.v)
+  }, [txs, refunds])
+  const catTotal = round2(cats.reduce((t2, c) => t2 + c.v, 0))
+  // Money friends paid back for their share (not a refund of one booking): shown as its own line.
+  const shared = round2(Math.max(0, catTotal - sum.net))
 
   const feed = useMemo<FeedItem[]>(() => (txs ?? []).map((tx) => ({ kind: 'tx' as const, at: tx.occurred_at, tx })), [txs])
 
@@ -281,7 +294,7 @@ function TripInner() {
           <div className="card">
             {cats.length === 0 ? <p className="muted small">{t('Belum ada belanja untuk trip ni.')}</p> : null}
             {cats.map((c) => {
-              const p = sum.spent ? (c.v / sum.spent) * 100 : 0
+              const p = catTotal ? (c.v / catTotal) * 100 : 0
               return (
                 <div key={c.id} className="trip-cat">
                   <div className="trip-cat__head">
@@ -296,6 +309,22 @@ function TripInner() {
                 </div>
               )
             })}
+            {shared > 0 ? (
+              <>
+                <div className="trip-cat__head" style={{ marginTop: 10 }}>
+                  <span className="muted">{t('Bahagian kawan dibayar balik')}</span>
+                  <span>
+                    <b>−{money(shared)}</b>
+                  </span>
+                </div>
+                <div className="trip-cat__head" style={{ marginTop: 6 }}>
+                  <span>{t('Kos bersih')}</span>
+                  <span>
+                    <b>{money(sum.net)}</b>
+                  </span>
+                </div>
+              </>
+            ) : null}
             <div className="trip-perday">
               <span className="muted">{t('Purata sehari')}</span>
               <b>{money(round2(sum.net / nDays))}</b>

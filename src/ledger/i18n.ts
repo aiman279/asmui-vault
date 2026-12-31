@@ -510,6 +510,7 @@ const EN: Record<string, string> = {
   "asal {a}": "originally {a}",
   "bulan ni": "this month",
   "dibayar balik {amount}": "{amount} paid back",
+  "Bahagian kawan dibayar balik": "Friends' share paid back",
   "due {d}": "due {d}",
   "hutang kau": "owes you",
   "kau hutang": "you owe",
