@@ -631,12 +631,20 @@ export async function POST(request: Request): Promise<Response> {
     // duplicate checks above before either is saved. Now that this one is saved, look again: if an earlier copy
     // (same account, type and amount, same wording or AEON, within 2 minutes) exists, this one is the extra.
     {
-      const sameText = `raw=eq.${encodeURIComponent(parsed.text)}`
-      const twins = await db<{ id: string }[]>(
+      // Apple Pay and the bank both report one card payment (wording differs), also often at the same instant.
+      const applePay = (r: string | null) => /^Apple Pay\*/.test(r ?? '')
+      const near = await db<{ id: string; raw: string | null }[]>(
         `transactions?user_id=eq.${USER_ID}&account_id=eq.${account.id}&type=eq.${parsed.direction}&amount=eq.${parsed.amount}&source=eq.auto` +
-          (AEON_APP.test(app) && parsed.direction === 'expense' ? '' : `&${sameText}`) +
-          `&occurred_at=gte.${encodeURIComponent(minutesAgo(occurredAt, AEON_TWIN_WINDOW_MIN))}&order=created_at.asc,id.asc&select=id&limit=2`,
-      ).catch(() => [] as { id: string }[])
+          `&occurred_at=gte.${encodeURIComponent(minutesAgo(occurredAt, WALLET_TWIN_WINDOW_MIN))}&order=created_at.asc,id.asc&select=id,raw&limit=5`,
+      ).catch(() => [] as { id: string; raw: string | null }[])
+      const mine = applePay(parsed.text)
+      const twins = near.filter(
+        (r) =>
+          r.id === tx.id ||
+          r.raw === parsed.text ||
+          (AEON_APP.test(app) && parsed.direction === 'expense') ||
+          (parsed.direction === 'expense' && applePay(r.raw) !== mine),
+      )
       if (twins.length > 1 && twins[0].id !== tx.id) {
         await db(`transactions?id=eq.${tx.id}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } }).catch(() => {})
         return await log('duplicate', 'Notification sama sampai serentak (disimpan sekali)', { parsed, transaction_id: twins[0].id })
