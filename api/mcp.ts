@@ -479,7 +479,7 @@ const TOOLS = [
   {
     name: 'set_saving_months',
     description:
-      'Add months to a saving plan or change their targets. Each entry: month YYYY-MM and target in RM; a month the plan already has gets the new target (its tick is kept). target 0 removes the month from the plan.',
+      'Add months to a saving plan or change their targets. Each entry: month YYYY-MM and target in RM; a month the plan already has gets the new target (its tick is kept). target 0 removes the month from the plan; a plan left with no months is removed.',
     inputSchema: {
       type: 'object',
       required: ['plan', 'months'],
@@ -1012,6 +1012,12 @@ async function callTool(name: string, a: Row): Promise<unknown> {
           await db('saving_months', { method: 'POST', body: JSON.stringify({ user_id: USER_ID, plan_id: plan.id, month, target }) })
           out.push({ month, target, action: 'added' })
         }
+      }
+      // A plan left with no months is an empty card on the Goals page: remove the plan itself.
+      const left = await db<Row[]>(`saving_months?select=id&plan_id=eq.${plan.id}&limit=1`)
+      if (!left.length) {
+        await db(`saving_plans?id=eq.${plan.id}&${uid()}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } })
+        return { plan: plan.name, changes: out, plan_removed: true }
       }
       return { plan: plan.name, changes: out }
     }
