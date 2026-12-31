@@ -161,11 +161,36 @@ function TripInner() {
   }, [id, transactions, loadTripTransactions])
 
   const sum = useMemo(() => tripTotals(txs ?? []), [txs])
-  // A refund (income with refund_of) takes its amount off the booking it refunds, so bars and categories show what it really cost.
-  const refunds = useMemo(() => {
-    const m = new Map<string, number>()
-    for (const x of txs ?? []) if (x.type === 'income' && x.refund_of && !x.exclude_from_reports) m.set(x.refund_of, (m.get(x.refund_of) ?? 0) + x.amount)
-    return m
+  // What each booking cost the owner: a refund (income with refund_of) comes off the booking it refunds, and money
+  // friends paid back for their share, filed under a subcategory (e.g. Hotel), comes off that subcategory's bookings
+  // in proportion. So the day bars and categories show the owner's own share.
+  const mine = useMemo(() => {
+    const list = (txs ?? []).filter((x) => !x.exclude_from_reports)
+    const refunds = new Map<string, number>()
+    const shares = new Map<string, number>()
+    for (const x of list) {
+      if (x.type !== 'income') continue
+      if (x.refund_of) refunds.set(x.refund_of, (refunds.get(x.refund_of) ?? 0) + x.amount)
+      else if (x.subcategory_id) shares.set(x.subcategory_id, (shares.get(x.subcategory_id) ?? 0) + x.amount)
+    }
+    const base = new Map<string, number>()
+    const byKey = new Map<string, number>()
+    for (const x of list) {
+      if (x.type !== 'expense') continue
+      const v = Math.max(0, x.amount - (refunds.get(x.id) ?? 0))
+      base.set(x.id, v)
+      const key = x.subcategory_id ?? x.category_id
+      byKey.set(key, (byKey.get(key) ?? 0) + v)
+    }
+    const out = new Map<string, number>()
+    for (const x of list) {
+      if (x.type !== 'expense') continue
+      const key = x.subcategory_id ?? x.category_id
+      const total = byKey.get(key) ?? 0
+      const factor = total > 0 ? Math.max(0, 1 - (shares.get(key) ?? 0) / total) : 1
+      out.set(x.id, (base.get(x.id) ?? 0) * factor)
+    }
+    return out
   }, [txs])
 
   // Day bars: days before the trip that had spending (bookings), then every trip day.
@@ -173,8 +198,7 @@ function TripInner() {
     if (!trip) return []
     const map = new Map<string, number>()
     for (const x of txs ?? []) {
-      if (x.type !== 'expense' || x.exclude_from_reports) continue
-      const v = x.amount - (refunds.get(x.id) ?? 0)
+      const v = mine.get(x.id) ?? 0
       if (v <= 0) continue
       const d = localDate(x.occurred_at)
       map.set(d, (map.get(d) ?? 0) + v)
@@ -192,22 +216,21 @@ function TripInner() {
       .sort((a, b) => a[0].localeCompare(b[0]))
       .map(([d, v]) => ({ d, v: round2(v) }))
     return [...before, ...during, ...after]
-  }, [txs, trip, refunds])
+  }, [txs, trip, mine])
   const maxDay = Math.max(1, ...dayRows.map((r) => r.v))
 
   const cats = useMemo(() => {
     const map = new Map<string, number>()
     for (const x of txs ?? []) {
-      if (x.type !== 'expense' || x.exclude_from_reports) continue
-      const v = x.amount - (refunds.get(x.id) ?? 0)
+      const v = mine.get(x.id) ?? 0
       if (v <= 0) continue
       const key = x.subcategory_id ?? x.category_id
       map.set(key, (map.get(key) ?? 0) + v)
     }
     return [...map.entries()].map(([cid, v]) => ({ id: cid, v: round2(v) })).filter((c) => c.v > 0).sort((a, b) => b.v - a.v)
-  }, [txs, refunds])
+  }, [txs, mine])
   const catTotal = round2(cats.reduce((t2, c) => t2 + c.v, 0))
-  // Money friends paid back for their share (not a refund of one booking): shown as its own line.
+  // Money paid back that isn't tied to a refund or a subcategory: shown as its own line.
   const shared = round2(Math.max(0, catTotal - sum.net))
 
   const feed = useMemo<FeedItem[]>(() => (txs ?? []).map((tx) => ({ kind: 'tx' as const, at: tx.occurred_at, tx })), [txs])
