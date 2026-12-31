@@ -82,7 +82,22 @@ interface Category {
 async function accounts(): Promise<Account[]> {
   return db<Account[]>(`accounts?select=id,name,type,opening_balance,archived,in_total,note&${uid()}&order=sort.asc`)
 }
+// Travel subcategories, so a trip's bookings show as flight / hotel / train in the trip breakdown.
+const TRAVEL_SUBS = [
+  { id: 'travel_flight', name: 'Tiket flight', sort: 131 },
+  { id: 'travel_hotel', name: 'Hotel', sort: 132 },
+  { id: 'travel_transport', name: 'Train & pengangkutan', sort: 133 },
+  { id: 'travel_activity', name: 'Aktiviti & tiket masuk', sort: 134 },
+]
 async function categories(): Promise<Category[]> {
+  const list = await db<Category[]>(`categories?select=id,name,kind,parent_id&${uid()}&order=sort.asc`)
+  const missing = list.some((c) => c.id === 'travel') ? TRAVEL_SUBS.filter((x) => !list.some((c) => c.id === x.id)) : []
+  if (!missing.length) return list
+  await db('categories', {
+    method: 'POST',
+    headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' },
+    body: JSON.stringify(missing.map((x) => ({ user_id: USER_ID, id: x.id, name: x.name, kind: 'expense', parent_id: 'travel', sort: x.sort }))),
+  })
   return db<Category[]>(`categories?select=id,name,kind,parent_id&${uid()}&order=sort.asc`)
 }
 
