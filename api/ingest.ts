@@ -291,6 +291,9 @@ export async function POST(request: Request): Promise<Response> {
     const FAILED_RE = /\b(?:unsuccessful(?:ly)?|failed|failure|declined|rejected|ditolak|gagal|(?:tidak|tak) berjaya|could not be (?:processed|completed)|was not (?:successful|completed))\b/i
     if (FAILED_RE.test(parsed.text)) return await log('skipped', 'Transaksi gagal, tiada duit bergerak', { parsed })
     if (PROMO_RE.test(parsed.text) && !TX_RE.test(parsed.text)) return await log('skipped', 'Promosi, bukan transaksi', { parsed })
+    // Sales pitches that happen to use a transaction word ("hear when you're paid! RM69 for the first 2,000 units").
+    const HARD_PROMO_RE = /first come,? first serve[d]?|for the first [\d,]+ (?:units|users|customers|pax)|while stocks? last|is here! 🚀|grab (?:yours|it) now|get yours now|pre-?order now/i
+    if (HARD_PROMO_RE.test(parsed.text)) return await log('skipped', 'Promosi, bukan transaksi', { parsed })
     if (!isWallet && !TX_RE.test(parsed.text)) return await log('skipped', 'Bukan transaksi (iklan / tiada tanda transaksi selesai)', { parsed })
     // TNG GO+ cash-in / cash-out moves money inside TNG (eWallet <-> GO+): not spending or income.
     if (/\bcash(?:ed)?[ -]?(?:in|out)\b.{0,60}?\bgo\+|\bgo\+.{0,60}?\b(?:cash(?:ed)?[ -]?(?:in|out)|withdraw(?:n|al)?)\b/i.test(parsed.text))
