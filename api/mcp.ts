@@ -494,7 +494,7 @@ const TOOLS = [
   {
     name: 'set_saving_months',
     description:
-      'Add months to a saving plan or change their targets. Each entry: month YYYY-MM and target in RM; a month the plan already has gets the new target (its tick is kept). target 0 removes the month from the plan; a plan left with no months is removed.',
+      'Add months to a saving plan or change their targets. Each entry: month YYYY-MM and target in RM; a month the plan already has gets the new target (its tick is kept). target 0 removes the month from the plan; a plan left with no months is removed. Optional saved (RM, or null) corrects or clears what was saved that month.',
     inputSchema: {
       type: 'object',
       required: ['plan', 'months'],
@@ -1021,8 +1021,11 @@ async function callTool(name: string, a: Row): Promise<unknown> {
           if (row) await db(`saving_months?id=eq.${row.id}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } })
           out.push({ month, action: row ? 'removed' : 'not in plan' })
         } else if (row) {
-          await db(`saving_months?id=eq.${row.id}`, { method: 'PATCH', body: JSON.stringify({ target }) })
-          out.push({ month, target, action: 'updated' })
+          // saved: correct what was put in that month (number), or null to clear a manual tick.
+          const patch: Row = { target }
+          if ('saved' in x) patch.saved = x.saved == null ? null : r2(Number(x.saved))
+          await db(`saving_months?id=eq.${row.id}`, { method: 'PATCH', body: JSON.stringify(patch) })
+          out.push({ month, target, ...('saved' in x ? { saved: patch.saved } : {}), action: 'updated' })
         } else {
           await db('saving_months', { method: 'POST', body: JSON.stringify({ user_id: USER_ID, plan_id: plan.id, month, target }) })
           out.push({ month, target, action: 'added' })
