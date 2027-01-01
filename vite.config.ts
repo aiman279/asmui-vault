@@ -7,6 +7,8 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
+      // Registered in src/main.tsx, which also checks for a new version whenever the app comes back to the front.
+      injectRegister: false,
       includeAssets: ['favicon.svg', 'apple-touch-icon.png', 'pwa-192.png', 'pwa-512.png'],
       manifest: {
         name: 'Sidecash',
@@ -43,6 +45,9 @@ export default defineConfig({
         navigateFallbackDenylist: [/^\/api\//],
         // Push notification handlers (bill reminders).
         importScripts: ['push-sw.js'],
+        clientsClaim: true,
+        skipWaiting: true,
+        cleanupOutdatedCaches: true,
       },
     }),
   ],
